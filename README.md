@@ -22,13 +22,31 @@
 
 轻享 AI 的公开配置未填写 API Base，本预设按 Sub2API 的 `/v1` 约定提供默认值；尚未用该站 API key 验证模型请求。若你的账号显示不同地址，可在 `sites.qingxiang.baseUrl` 覆盖。
 
-## 从 GitHub 安装和更新
+## 安装和更新
 
-首次安装：
+如果已经安装 `magpie-plugin-xingchi`，请先按下方迁移步骤停用旧版。添加插件、更新或保存选项可能重载共享插件宿主，请在模型请求空闲时操作。
+
+### 从本地目录加载（适合私有仓库）
+
+1. 在 GitHub Desktop 中克隆 [Star7-Files-Hub/magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels)。已有本地仓库可直接使用，选择 **Repository → Show in Explorer** 查看目录。
+2. 在 Magpie 添加插件时填写包含 `package.json` 的仓库根目录的绝对路径。也可以使用下方命令，将示例路径换成实际目录。
+3. 更新时，在 GitHub Desktop 中选择 `main` 分支，点击 **Fetch origin**，如有更新再点击 **Pull origin**。本地目录来源不会自动拉取 GitHub 的提交，拉取完成后在 Magpie 中重新加载插件。
+
+```powershell
+magpie plugin add "D:\Plugins\magpie-plugin-ai-panels"
+```
+
+### 直接从 GitHub 加载
+
+私有仓库需要 Magpie 能通过 GitHub API 查询版本，同时 Bun 能下载仓库。登录 GitHub Desktop 不会自动为两者授予访问权限。如果能查到版本但下载失败，可改用上面的本地目录方式。
 
 ```sh
 magpie plugin add Star7-Files-Hub/magpie-plugin-ai-panels
 ```
+
+GitHub 来源默认手动更新。在 Magpie 的「插件 → 已安装」中找到「多站点 AI 面板」，检查并更新该条目即可。旧仓库和旧本地目录不会收到本仓库的更新。
+
+### 添加账号
 
 安装后默认注册六个预设。已有账号可以继续使用；需要添加新账号时，选择相应供应商登录，例如：
 
@@ -38,15 +56,11 @@ magpie plugin login yonghe
 magpie plugin login ninek
 ```
 
-后续在 Magpie 的「插件 → 已安装」中找到「多站点 AI 面板」或 `magpie-plugin-ai-panels`，
-检查更新并更新该条目。GitHub 来源必须指向上述仓库，旧仓库和旧本地目录不会收到本仓库的更新。
-更新或保存插件选项可能重载共享插件宿主，安排在没有进行模型请求时操作。
-
-从旧名称或本地安装版迁移：
+### 从旧版迁移
 
 1. 备份 Magpie 配置目录，记下旧插件的选项，包括已启用预设、请求头规则和各站覆盖配置。
 2. 在「插件 → 已安装」中先停用旧的 `magpie-plugin-xingchi` 条目及其本地副本，保留账号和凭据。
-   确认旧条目已停用后，再用上面的命令安装新仓库，避免两份插件同时注册同一供应商。
+   确认旧条目已停用后，再选择上面的一种来源添加新版，避免两份插件同时注册同一供应商。
 3. 将需要保留的选项合并到新插件；`presets` 和 `sites` 只保留本页列出的六个站点 ID。
    原来的供应商 ID 保持不变，已有账号可复用，不需要为更名而删除账号或重新创建 API key。
 4. 确认新插件已启用、旧条目保持停用，检查账号和「每日自动签到调度」状态。
