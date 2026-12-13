@@ -35,10 +35,10 @@
 
 ## 星驰
 
-源码基线来自 [2228293026/magpie-plugin-xingchi](https://github.com/2228293026/magpie-plugin-xingchi) 提交
-`5a641535c4ae2f55090ccee2184570772a8e3d9d`。现有实现的签到接口为
-`GET/POST /api/v1/user/checkin`，浏览器登录页为 `https://xingchiapi.com/login`。
-工作区缓存的星驰副本是 `0.5.0`，该版本在用量刷新路径调用 `tickLottery`，签到回调不触发抽奖。上游 `0.5.1` 则在签到成功或确认当天已签后调用 [`drainLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1864) 处理积累的抽奖票和盲盒。
+星驰适配基于原插件 [`0.5.0` 的签到回调](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1696)。浏览器登录页为 `https://xingchiapi.com/login`，签到接口为 `GET/POST /api/v1/user/checkin`。
+
+原插件 `0.5.0` 在[刷新用量时调用 `tickLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1679)。`0.5.1` 在签到成功或确认当天已签后还会调用 [`drainLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1864) 处理积累的抽奖票和盲盒。
+
 多站版在[刷新用量时调用 `tickLottery`](../index.mjs#L1910)，有新消费或已知待处理的奖励时，每次最多抽奖或开盒一次。签到本身不触发抽奖。
 多站版的用量刷新抽奖流程有离线测试覆盖。项目继续采用 [MIT License](../LICENSE)，保留原有版权声明。
 

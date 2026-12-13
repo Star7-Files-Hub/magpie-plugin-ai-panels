@@ -2,7 +2,7 @@
 
 星驰原插件 `0.5.1` 的 [`auth.checkin(getAuth)`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1810) 使用当前账号的网页会话，通过 `GET /api/v1/user/checkin` 查询状态。遇到 401 时，插件会尝试续期并保存会话。只有活动开启且当天未签时，插件才向同一路径发送 `POST` 领取奖励。原插件还会在领取成功或确认已签到后处理抽奖票和盲盒。
 
-当前工作区缓存的星驰副本是 `0.5.0`（见 `magpie-plugin-xingchi/package.json`）；上面的 `0.5.1` 结论来自链接所指的上游提交。`0.5.0` 把 `tickLottery` 放在用量刷新流程中，签到回调本身不调用抽奖。
+多站版沿用星驰 [`0.5.0` 的用量刷新流程](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1679)，在刷新用量时按需抽奖。这个差异不影响签到开关的显示。
 
 多供应商插件的[六个预设](../site-presets.mjs)都[注册了 `auth.checkin`](../index.mjs#L1927)。Magpie [按账号安排签到](https://github.com/yetone/magpie/blob/v0.1.6343/internal/provider/plugin_checkin.go#L413)，并在[供应商编辑页](https://github.com/yetone/magpie/blob/v0.1.6343/internal/gui/assets/plugincheckins.js#L29)绘制开关、时间和「立即签到」。
 
