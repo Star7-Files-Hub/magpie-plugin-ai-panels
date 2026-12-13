@@ -137,12 +137,12 @@ API key 请求头、模型来源、分组和缓存隔离。真实账号的完整
 
 | Magpie 原生入口 | 作用 |
 | --- | --- |
-| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 签到」中的「每日签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。六站默认关闭，各站独立。 |
-| 「高级 → 签到」中的账号开关 | 同站有两个或更多启用账号时显示。通过 `settings/checkin-account` 保存到 `checkinOff`，按供应商和登录账号标识区分。 |
+| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。六站默认关闭，各站独立。 |
+| 「高级 → 路由 → 签到」中的账号开关 | Magpie 只列出勾选「使用」的账号。原版 `v0.1.6343` 在同站有至少两个这样的账号时显示「关闭 / 开启」。通过 `settings/checkin-account` 保存到 `checkinOff`，按供应商和登录账号标识区分。关闭总开关仍保留账号选择。[兼容补丁](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels/blob/main/compat/README.md) 补齐单账号开关，并修复同名卡片的设置定位。 |
 | 「用量」页该站的「立即签到」 | 通过 `usage/plugin-checkin` 处理该站待签账号，跳过排除的账号。 |
-| 供应商编辑页账号行或「高级 → 签到」中的单账号签到 | 通过 `usage/checkin-account` 指定一个账号。即使该账号被排除在自动签到之外，也可在「高级 → 签到」中单独手动签到。操作不改变每日开关。 |
+| 供应商编辑页账号行或「高级 → 路由 → 签到」中的单账号签到 | 通过 `usage/checkin-account` 指定一个账号。即使该账号被排除在自动签到之外，也可在编辑页中单独手动签到。操作不改变每日开关。 |
 
-启用「每日签到」后，可以在「本供应商签到时间」选择「独立时间（Own time）」。Magpie 通过 `settings/checkin-at` 保存时间和设置时的时区。以 NineK 为例，`checkinAtOf["plugin:ninek"]` 优先于全局 `checkinAt`，独立时区保存在 `clockZones["checkinAtOf/plugin:ninek"]`。未保存时区时，采用运行 Magpie 的设备时区。没有固定时间时，从北京时间 00:00 起尝试。手动签到无需等到设定时间。
+开启「每日自动签到」后，可以在「此服务商的签到时间」选择「单独时间」或「跟随所有服务商」。Magpie 通过 `settings/checkin-at` 保存时间和设置时的时区。以 NineK 为例，`checkinAtOf["plugin:ninek"]` 优先于全局 `checkinAt`，独立时区保存在 `clockZones["checkinAtOf/plugin:ninek"]`。未保存时区时，采用运行 Magpie 的设备时区。没有固定时间时，从北京时间 00:00 起尝试。手动签到无需等到设定时间。
 
 ### 执行和复查
 

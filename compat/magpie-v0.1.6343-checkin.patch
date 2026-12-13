@@ -1,0 +1,204 @@
+diff --git a/internal/gui/assets/advgroups.js b/internal/gui/assets/advgroups.js
+--- a/internal/gui/assets/advgroups.js
++++ b/internal/gui/assets/advgroups.js
+@@ -11,6 +11,53 @@
+ // ticks (accountsbox.js).
+ import "./modelorder.js";
+ import "./accountsbox.js";
++
++// Provider settings belong to the editor. A plugin's check-in list can
++// change while the editor is closed (Usage) or open (sign-in, Use, rename).
++const checkinReads = new WeakMap();
++function readCheckins(p, editor) {
++  const key = JSON.stringify([p.id, p.account.logins?.map((l) => [l.user, l.on]), p.accountNames, p.accountUsers]);
++  const last = checkinReads.get(editor);
++  if (last?.key === key) return last.pending;
++  const read = { key };
++  checkinReads.set(editor, read);
++  // Keep the newest account list even when an earlier read arrives last.
++  const current = () => draft === editor && checkinReads.get(editor) === read;
++  read.pending = loadSettings(current).then(() => { read.pending = null; }, (err) => {
++    if (current()) checkinReads.delete(editor);
++    throw err;
++  });
++  return read.pending;
++}
++
++const PROV_PREF_LABEL = { codexResetList: "Resets", claudeRunList: "Claude requests" };
++const provPrefsOn = (a, s = prefs) => !!(a == "codex" ? s.codexWarmup || warmTimes(s.codexWarmAts, s.codexWarmAt).length
++  : a == "claude" ? s.claudeWarmup || warmTimes(s.claudeWarmAts, s.claudeWarmAt).length
++  : s.checkinPlugins?.find((p) => checkinAgent(p.id) === a)?.on ?? s[PLUGIN_CHECKIN_INHERITS[a]]);
++
++// The same Settings rows under Advanced, including a place for plugins
++// that have only just been signed in and aren't in cached Settings yet.
++window.provPrefsField = function (p, { agent, plugin }, open) {
++  if (!PROV_PREFS[agent] && !plugin && prefs) return [];
++  const keys = [...(PROV_PREFS[agent] || []), "ci-plugin"];
++  const slots = keys.map((k) => {
++    const slot = el("div", "prov-prefs");
++    slot.dataset.list = k;
++    slot.fieldRow = field(t(PROV_PREF_LABEL[k] || (k.endsWith("WarmList") ? "Warm up" : "Check in")), slot);
++    for (const n of slot.fieldRow) n.hidden = true;
++    slot.hidden = true;
++    return slot;
++  });
++  const draw = () => {
++    mountProvPrefs(slots, agent);
++    if (provPrefsOn(agent)) open();
++  };
++  if (prefs) draw();
++  const pending = plugin ? readCheckins(p, draft) : !prefs ? loadSettings() : null;
++  pending?.then(() => slots[0].isConnected && prefs && draw(), () => {});
++  return slots.flatMap((x) => x.fieldRow);
++};
++
+ (() => {
+   const GROUPS = [
+     ["Routing", ["Routing", "Rate limited", "Stays", "Resets", "Warm up", "Check in", "Claude Code", "Fallback", "Rests", "Errors", "Streaming"]],
+diff --git a/internal/gui/assets/app.js b/internal/gui/assets/app.js
+--- a/internal/gui/assets/app.js
++++ b/internal/gui/assets/app.js
+@@ -10001,7 +10001,7 @@
+     // the subscription's own warm-up, check-in and resets first
+     // and Advanced opened when one is on, as for Routing: the user who set
+     // a warm-up finds it where it went (ChrisYagao on X: "我的预热去哪里了")
+-    if (subOf(a.agent)) advIn.append(...provPrefsField(a.agent, () => !(advanced && advanced.of === of) && provPrefsOn(a.agent) && (adv.open = true)));
++    if (sub && window.provPrefsField) advIn.append(...provPrefsField(p, sub, () => !(advanced && advanced.of === of) && (adv.open = true)));
+     // the Codex client, from Agents › Codex too, which gateway mode has not
+     if (a.agent === "codex") {
+       const box = el("div", "codex-client"), draw = () => box.replaceChildren(codexMenuBtn(CODEX_CLIENTS, prefs?.codexClient, "Codex client", "codexClient", "client", draw));
+@@ -12957,7 +12957,7 @@
+ // subNames: subscriptions by id, as the Add sheet names them; the Settings
+ // page can be open before the providers are read (providers is null then)
+ const subNames = (ids) => ids.map((id) => SUBS.find((x) => x.agent === id)?.name
+-  || providers?.plugins?.find((x) => x.id === id)?.name || id).join(", ");
++  || (providers || providersEarly?.got)?.plugins?.find((x) => x.id === id)?.name || id).join(", ");
+ const movedSub = (agent) => providers?.onPlugins?.includes(agent);
+ 
+ // pluginMethod: a moved built-in's one-click way, its first or its site's;
+@@ -19955,11 +19955,15 @@
+   else if (out?.error) status(on && out.agent ? t("{agent} couldn't be disconnected: {error}", { agent: out.agent, error: out.error }) : out.error, "err");
+   await Promise.allSettled([loadSettings(), loadProviders(), load(true)]);
+ }
+-async function loadSettings() {
+-  const since = prefsWrites;
++// A delayed Settings read must not restore accounts a newer read removed.
++let prefsRead = 0, prefsApplied = 0;
++async function loadSettings(current = () => true) {
++  const since = prefsWrites, read = ++prefsRead;
+   if (fontList === null && !fontListError) loadFonts();
+   const s = await api("settings");
++  if (read < prefsApplied || !current()) return;
+   if (!prefsSettled(since) && prefs) return; // the save draws the page when it's in
++  prefsApplied = read;
+   // the state's copy too, which the other pages draw from (#1433)
+   prefs = state.settings = s;
+   applyFeatures(s.builtins);
+@@ -20007,10 +20011,9 @@
+   "minimax-code": ["minimaxList"], "minimax-code-global": ["minimaxList"],
+   qoder: ["qoderList"], "qoder-cn": ["qoderList"],
+ };
+-// each list's label in the editor's Advanced (a warm-up's Warm up), the
+-// plugins' check-ins under Check in
+-const PROV_PREF_LABEL = { codexResetList: "Resets", claudeRunList: "Claude requests" };
+ let provPrefListEls = null, provPrefMount = null;
++// Settings uses the plugin's id. Its card may have a different id (PluginID).
++const checkinAgent = (id) => (providers || providersEarly?.got || panelAccts)?.plugins?.find((p) => p.pid === id)?.id || id;
+ // homeProvPrefRows: an editor's lists back in the page
+ function homeProvPrefRows() {
+   const box = $("#provPrefRows"), plugins = $("#pluginCheckinList");
+@@ -20020,7 +20023,7 @@
+ }
+ function provPrefsOf(agent) {
+   const lists = (PROV_PREFS[agent] || []).map((id) => $("#" + id));
+-  const g = [...$("#pluginCheckinList").children].find((x) => x.dataset.provider === agent);
++  const g = [...$("#pluginCheckinList").children].find((x) => checkinAgent(x.dataset.provider) === agent);
+   return g ? [...lists, g] : lists;
+ }
+ const provPrefKey = (x) => x.classList.contains("ci-plugin") ? "ci-plugin" : x.id;
+@@ -20048,29 +20051,6 @@
+   if (m?.slots[0].isConnected) return mountProvPrefs(m.slots, m.agent);
+   homeProvPrefRows();
+   provPrefMount = null;
+-}
+-// provPrefsOn: the agent's warm-up or daily check-in is on
+-const provPrefsOn = (a, s = prefs) => !!(a == "codex" ? s.codexWarmup || warmTimes(s.codexWarmAts, s.codexWarmAt).length
+-  : a == "claude" ? s.claudeWarmup || warmTimes(s.claudeWarmAts, s.claudeWarmAt).length
+-  : s.checkinPlugins?.find((p) => p.id == a)?.on ?? s[PLUGIN_CHECKIN_INHERITS[a]]);
+-// provPrefsField: a subscription's warm-up, check-in and resets as the
+-// editor's own fields, under Advanced (the owner, 11-09: a block of cards
+-// under Routing took most of the editor)
+-function provPrefsField(agent, opened) {
+-  // a gateway keeps them: they run on its own accounts (#1065)
+-  if (!PROV_PREFS[agent] && !(prefs?.checkinPlugins || []).some((x) => x.id === agent) && prefs) return [];
+-  const keys = [...(PROV_PREFS[agent] || []), "ci-plugin"];
+-  const slots = keys.map((k) => {
+-    const slot = el("div", "prov-prefs");
+-    slot.dataset.list = k;
+-    slot.fieldRow = field(t(PROV_PREF_LABEL[k] || (k.endsWith("WarmList") ? "Warm up" : "Check in")), slot);
+-    for (const n of slot.fieldRow) n.hidden = true;
+-    slot.hidden = true;
+-    return slot;
+-  });
+-  if (prefs) mountProvPrefs(slots, agent), opened?.();
+-  else loadSettings().then(() => slots[0].isConnected && (mountProvPrefs(slots, agent), opened?.()), () => {});
+-  return slots.flatMap((x) => x.fieldRow);
+ }
+ // a provider's settings found by Settings' search, drawn by provlinks.js
+ // once a search wants them
+@@ -22107,10 +22087,10 @@
+ }
+ 
+ // checkinAccountRows: an Off/On row per account under vendor by's Daily
+-// check-in when it has two or more (#1902, magicLaLa)
++// check-in, even for a plugin's sole account: it can still be opted out.
+ function checkinAccountRows(s, by) {
+   const accts = (s.checkinAccounts || []).filter((a) => (a.by || "") === by);
+-  return accts.length < 2 ? [] : accts.map((a) => ciRow("ci-acct", "ciAcctRowFill", a));
++  return accts.length < 2 && !by.startsWith("plugin:") ? [] : accts.map((a) => ciRow("ci-acct", "ciAcctRowFill", a));
+ }
+ 
+ // ciLines: wbCheckinLine's, the accounts of one line said once (leeoswald368)
+diff --git a/internal/gui/assets/provlinks.js b/internal/gui/assets/provlinks.js
+--- a/internal/gui/assets/provlinks.js
++++ b/internal/gui/assets/provlinks.js
+@@ -74,10 +74,11 @@
+ }
+ // opens the editor of the first provider of these agents, Advanced open;
+ // the list not in yet (Settings opened first, on a slow read), once it is
+-async function openIn(agents, find) {
++async function openIn(agents, find, plugin) {
+   if (!await show("providers")) return;
+   if (!providers) { try { await loadProviders(); } catch { return; } }
+   if (view !== "providers") return;
++  if (plugin) agents = [checkinAgent(plugin)];
+   const p = providers.providers.find((x) => agents.includes(x.account?.agent));
+   if (!p) return;
+   advanced = { of: p.id, open: true };
+@@ -101,18 +102,22 @@
+   run.agents = ["claude"];
+   box.append(run);
+   const ids = [...new Set(Object.values(PROV_PREFS).flat())];
+-  const by = (list) => list.classList.contains("ci-plugin") ? [list.dataset.provider] : Object.keys(PROV_PREFS).filter((k) => PROV_PREFS[k].includes(list.id));
+   for (const list of [...ids.map((id) => $("#" + id)), ...$("#pluginCheckinList").children]) {
+     if (!list || list.hidden) continue;
+-    const agents = by(list);
++    const plugin = list.classList.contains("ci-plugin") && list.dataset.provider;
++    const agents = plugin ? [checkinAgent(plugin)] : Object.keys(PROV_PREFS).filter((k) => PROV_PREFS[k].includes(list.id));
+     for (const r of list.querySelectorAll(":scope > .row.pref:not(.ci-acct):not(.ci-now-row):not(.warm-now):not([hidden])")) {
+       const name = r.querySelector(".who > .name");
+       if (!name) continue;
+       const sub = r.querySelector(".sub:not(.err)");
+-      const row = prefLink(name.textContent, name.dataset.en, t("In {provider}'s editor, on the Providers page", { provider: subNames(agents.slice(0, 1)) }), sub && [sub.textContent, sub.dataset.en], () => openIn(agents, () => r.isConnected && r));
++      // A refresh replaces the plugin's rows. Find the same setting again.
++      const selector = r.matches(".ci-at-row") ? ".ci-at-row" : r.matches(".ci-own-at") ? ".ci-own-at" : ".row.pref:first-child";
++      const find = () => plugin ? $(".editor .ci-plugin > " + selector) : r.isConnected && r;
++      const row = prefLink(name.textContent, name.dataset.en, t("In {provider}'s editor, on the Providers page", { provider: subNames(agents.slice(0, 1)) }), sub && [sub.textContent, sub.dataset.en], () => openIn(agents, find, plugin));
+       const f = list.closest("[data-feature]")?.dataset.feature;
+       if (f) row.dataset.feature = f;
+-      row.agents = agents;
++      if (plugin) Object.defineProperty(row, "agents", { get: () => [checkinAgent(plugin)] });
++      else row.agents = agents;
+       box.append(row);
+     }
+   }
