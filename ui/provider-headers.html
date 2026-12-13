@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="./provider-headers.css">
+  <script src="_magpie/bridge.js"></script>
+  <script src="./provider-headers.js" defer></script>
+</head>
+<body>
+  <main id="header-panel">
+    <section class="editor" aria-label="编辑请求头规则">
+      <label class="field-label" for="rule-kind">匹配对象</label>
+      <div class="field">
+        <div class="match-row">
+          <select id="rule-kind" aria-describedby="scope-hint">
+            <option value="apiKeys">API 密钥</option>
+            <option value="models">模型 ID</option>
+            <option value="apis">API 路径</option>
+          </select>
+          <input id="rule-target" type="password" aria-label="API 密钥" aria-describedby="scope-hint" autocomplete="off" spellcheck="false" placeholder="输入 API 密钥">
+          <label id="method-field" hidden>
+            <input id="rule-method" type="text" autocomplete="off" spellcheck="false" aria-label="HTTP 方法（可选）" placeholder="方法（可选）">
+          </label>
+        </div>
+        <p class="hint" id="scope-hint"></p>
+      </div>
+      <span class="headers-label" id="headers-label">请求头</span>
+      <div class="headers" role="group" aria-labelledby="headers-label">
+        <div id="header-rows"></div>
+        <div class="hadds">
+          <button id="add-header" type="button">+ 添加请求头</button>
+          <div class="preset-anchor">
+            <button id="header-presets" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="preset-menu">预设</button>
+            <div id="preset-menu" role="menu" aria-labelledby="header-presets" hidden></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="rule-section" aria-labelledby="rules-title" hidden>
+      <h3 id="rules-title">已配置规则</h3>
+      <div id="rules" class="rules-list"></div>
+    </section>
+
+    <footer class="panel-footer">
+      <p id="status" class="status" role="status">正在读取插件配置…</p>
+      <div class="footer-actions">
+        <button id="reload" type="button" title="重新读取配置并放弃未保存的更改">重新载入</button>
+        <button id="stage-rule" type="button" hidden>暂存并继续添加</button>
+        <button id="cancel-edit" type="button" hidden>取消编辑</button>
+        <span id="change-count" aria-live="polite" hidden></span>
+        <div class="save-actions">
+          <button id="discard" type="button" hidden>全部放弃</button>
+          <button id="save" type="button" aria-describedby="save-hint" disabled>保存</button>
+        </div>
+      </div>
+      <p class="hint" id="save-hint" hidden>保存会重载共享插件宿主，请在模型请求空闲时操作。</p>
+    </footer>
+  </main>
+</body>
+</html>

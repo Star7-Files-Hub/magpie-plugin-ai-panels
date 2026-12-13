@@ -1,0 +1,161 @@
+/* Match the provider editor in Magpie's internal/gui/assets/app.css.
+   The host passes theme variables, but its selectors stop at the iframe. */
+:root {
+  --fg: var(--magpie-fg, CanvasText);
+  --secondary: var(--magpie-fg-2, #4b4b53);
+  --muted: var(--magpie-muted, #85858d);
+  --control: color-mix(in srgb, var(--secondary) 60%, var(--muted));
+  --line: var(--magpie-line, #e3e3e8);
+  --card: var(--magpie-card, Canvas);
+  --accent: var(--magpie-accent, #4f46e5);
+  --danger: var(--magpie-red, #c83747);
+  --hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --label: clamp(68px, 17%, 110px);
+  font: 13px/1.45 var(--magpie-font, "Segoe UI", system-ui, sans-serif);
+  color: var(--fg);
+  background: transparent;
+}
+
+* { box-sizing: border-box; }
+[hidden], :is(.status, #header-rows):empty { display: none !important; }
+body { margin: 0; padding: 10px 18px 14px; background: transparent; }
+h3, p { margin: 0; overflow-wrap: anywhere; }
+h3 { color: var(--muted); font-size: 11px; font-weight: 600; }
+button, input, select, textarea { color: inherit; font: inherit; }
+button {
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: none;
+  color: var(--control);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: default;
+  transition: background .12s, color .12s;
+}
+button:hover:enabled, #preset-menu button:focus { color: var(--fg); background: var(--hover); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:disabled { opacity: .5; }
+button.danger:hover:enabled { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+button[aria-expanded="true"], #change-count { color: var(--accent); }
+#save { background: var(--accent); color: var(--magpie-accent-fg, white); font-weight: 500; }
+#save:hover:enabled { filter: brightness(1.08); }
+
+input, select, textarea {
+  width: 100%;
+  min-width: 0;
+  height: 27px;
+  padding: 0 9px;
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  transition: border-color .12s, box-shadow .12s;
+}
+input::placeholder, textarea::placeholder { color: var(--magpie-faint, #b9b9c2); opacity: 1; }
+:is(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+textarea.json {
+  height: auto;
+  padding: 7px 9px;
+  font: 12px/1.5 var(--magpie-code, Consolas, monospace);
+  resize: vertical;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+}
+textarea[aria-invalid="true"] { border-color: var(--danger); }
+
+.editor, .rule-section {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, 1fr);
+  gap: 10px 14px;
+  align-items: start;
+}
+.field-label, .headers-label, .rule-section h3 {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 27px;
+  color: var(--secondary);
+  text-align: right;
+}
+.field, .headers, .rules-list { min-width: 0; }
+.match-row, .header-row, .hhead, .side, .hadds, .rule-actions, .footer-actions, .save-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#rule-kind { width: 100px; flex: none; padding-inline: 6px; }
+#rule-target { flex: 1; }
+#method-field { flex: 0 0 104px; }
+.hint, .status { font-size: 12px; color: var(--secondary); }
+.hint { margin-top: 5px; }
+.headers, #header-rows { display: flex; flex-direction: column; gap: 6px; }
+.header-row > input:first-child { flex: 4; }
+.header-row > input:nth-child(2) { flex: 6; }
+.header-row.col { flex-direction: column; align-items: stretch; }
+.hhead input { flex: 1; }
+.side { flex: none; gap: 4px; }
+.side button { width: 24px; height: 24px; padding: 0; }
+.hadds { flex-wrap: wrap; gap: 2px 12px; }
+.preset-anchor { position: relative; }
+#preset-menu {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  gap: 1px;
+  width: 172px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: 0 6px 24px #0002;
+}
+#preset-menu button { padding: 6px 8px 7px; text-align: left; color: var(--fg); font-size: 12.5px; line-height: 16px; }
+#preset-menu button:focus { outline: none; }
+
+.rule-section { margin-top: 10px; }
+.rules-list, .rule-headers { display: grid; gap: 4px; }
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+.rule-kind { display: block; font-size: 11.5px; color: var(--muted); }
+.rule-headers { min-width: 0; color: var(--secondary); font: 12px/1.5 var(--magpie-code, Consolas, monospace); }
+.rule-actions, .save-actions { gap: 3px; }
+.panel-footer { margin-top: 14px; }
+.footer-actions { flex-wrap: wrap; gap: 4px; }
+.save-actions { margin-left: auto; }
+#change-count { padding-inline: 4px; font-size: 12px; }
+.status { margin-bottom: 6px; }
+.status.error { color: var(--danger); }
+#save-hint { text-align: right; }
+
+@media (max-width: 540px) {
+  body { padding-inline: 10px; }
+  .editor, .rule-section { column-gap: 10px; }
+  .match-row { flex-wrap: wrap; }
+  #rule-kind { width: 89px; }
+  #rule-target { min-width: 104px; }
+  .rule { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; }
+  .rule-headers { grid-area: 2 / 1 / 3 / -1; }
+  #preset-menu { left: auto; right: -20px; width: 152px; }
+}
+@media (max-width: 380px) {
+  .editor, .rule-section { grid-template-columns: minmax(0, 1fr); row-gap: 5px; }
+  .field-label, .headers-label, .rule-section h3 { text-align: left; line-height: 18px; }
+  .headers-label { margin-top: 4px; }
+  .header-row { gap: 6px; }
+  #save-hint { text-align: left; }
+}

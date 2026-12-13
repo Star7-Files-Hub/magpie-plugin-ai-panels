@@ -1,0 +1,22 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# Plugin runtime cache
+/xingchi-groups.json
+/*-groups-*.json
+/xingchi-turn-limits.json
+/xingchi-turn-limits.json.*.tmp
+/xingchi-lottery-gate.json
+
+# Local settings, credentials and build outputs
+/plugins.json
+/plugin-auth.json
+/settings.json
+/artifacts/
+*.tgz
+*.bak
+*.tmp
