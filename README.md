@@ -278,7 +278,7 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 
 ## 站点差异与验证范围
 
-- 星驰继续使用原来的签到、抽奖、协议改写、分组和历史合并行为。
+- 星驰由 Magpie 按账号调用签到。多站版在刷新用量时按需抽奖或开盲盒，每次最多处理一个动作。协议改写、分组和历史合并沿用原有逻辑。
 - OpenMinds 的每日领取依赖 `enabled`、`claimed_today`、`available`，余额已满时不领取。
   邀请奖励接口 `/claim/api/rewards` 不属于每日签到，不会自动调用。
 - OmniAI 的签到使用 `enabled`、`checked_in`、`can_checkin`、`streak`、`next_reset_at`，

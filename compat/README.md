@@ -1,6 +1,10 @@
 # Magpie v0.1.6343 签到编辑页补丁
 
-原版星驰的 [`auth.checkin(getAuth)`](https://github.com/2228293026/magpie-plugin-xingchi/blob/f14106a1ebf0ac8502e36fed59eaa0a9e7320602/index.mjs#L1799) 负责查询当天状态并按需领取。多供应商插件的[六个预设](../site-presets.mjs)共用[同一入口](../index.mjs#L1927)。Magpie [按账号安排签到](https://github.com/yetone/magpie/blob/v0.1.6343/internal/provider/plugin_checkin.go#L78)，并在[供应商编辑页](https://github.com/yetone/magpie/blob/v0.1.6343/internal/gui/assets/plugincheckins.js#L29)绘制开关、时间和「立即签到」。
+星驰原插件 `0.5.1` 的 [`auth.checkin(getAuth)`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1810) 使用当前账号的网页会话，通过 `GET /api/v1/user/checkin` 查询状态。遇到 401 时，插件会尝试续期并保存会话。只有活动开启且当天未签时，插件才向同一路径发送 `POST` 领取奖励。原插件还会在领取成功或确认已签到后处理抽奖票和盲盒。
+
+当前工作区缓存的星驰副本是 `0.5.0`（见 `magpie-plugin-xingchi/package.json`）；上面的 `0.5.1` 结论来自链接所指的上游提交。`0.5.0` 把 `tickLottery` 放在用量刷新流程中，签到回调本身不调用抽奖。
+
+多供应商插件的[六个预设](../site-presets.mjs)都[注册了 `auth.checkin`](../index.mjs#L1927)。Magpie [按账号安排签到](https://github.com/yetone/magpie/blob/v0.1.6343/internal/provider/plugin_checkin.go#L413)，并在[供应商编辑页](https://github.com/yetone/magpie/blob/v0.1.6343/internal/gui/assets/plugincheckins.js#L29)绘制开关、时间和「立即签到」。
 
 在「供应商 → 编辑 → 高级 → 路由」中，「签到」位于「会话保持」和「备用」之间。该站需要有登录记录，且 Magpie 内置的「预热与签到」已启用。Magpie [只列出勾选「使用」的账号](https://github.com/yetone/magpie/blob/v0.1.6343/internal/provider/checkin.go#L359)。原版 `v0.1.6343` 在[同站至少有两个这样的账号](https://github.com/yetone/magpie/blob/v0.1.6343/internal/gui/assets/app.js#L22111)时显示账号独立开关。关闭「每日自动签到」会隐藏时间设置，保留账号选择。
 
