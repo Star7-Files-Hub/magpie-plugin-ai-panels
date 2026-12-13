@@ -644,12 +644,13 @@ test("checkin 钩子：没有网页令牌 → ineligible", async () => {
 
 test("checkin 钩子：领取成功", async () => {
   const original = globalThis.fetch
+  const until = new Date(Date.now() + 3600000).toISOString()
   try {
     globalThis.fetch = async (url, init) => {
       const method = init?.method ?? "GET"
       if (method === "POST") {
         return new Response(
-          JSON.stringify({ code: 0, data: { status: { total_count: 2 }, amount: 300 } }),
+          JSON.stringify({ code: 0, data: { status: { total_count: 2, next_claim_at: until }, amount: 300 } }),
           { status: 200 },
         )
       }
@@ -670,6 +671,7 @@ test("checkin 钩子：领取成功", async () => {
     expect(result.outcome).toBe("claimed")
     expect(result.credit).toBe(300)
     expect(result.streak).toBe(2)
+    expect(result.until).toBe(until)
   } finally {
     globalThis.fetch = original
   }
@@ -694,6 +696,7 @@ test("checkin 钩子：今天已签 → done", async () => {
     }))
     expect(result.outcome).toBe("done")
     expect(result.streak).toBe(7)
+    expect(result).not.toHaveProperty("until")
   } finally {
     globalThis.fetch = original
   }
@@ -1268,6 +1271,7 @@ test("usage 钩子认旧版 quota 格式：给出已用/总量的额度窗口", 
 
 test("checkin 钩子回报下次可领时间", async () => {
   const original = globalThis.fetch
+  const until = new Date(Date.now() + 9 * 3600000).toISOString().replace("Z", "+08:00")
   try {
     globalThis.fetch = async () =>
       new Response(
@@ -1278,7 +1282,7 @@ test("checkin 钩子回报下次可领时间", async () => {
             claimed_today: true,
             amount: 300,
             total_count: 1,
-            next_claim_at: "2026-11-21T00:00:00+08:00",
+            next_claim_at: until,
           },
         }),
         { status: 200 },
@@ -1290,13 +1294,27 @@ test("checkin 钩子回报下次可领时间", async () => {
       metadata: { accessToken: "jwt" },
     }))
     expect(result.outcome).toBe("done")
-    expect(result.until).toBe("2026-11-21T00:00:00+08:00")
+    expect(result.until).toBe(until)
     expect(result.streak).toBe(1)
   } finally {
     globalThis.fetch = original
   }
 })
 
+test("星驰活动关闭时即使携带下次领取时间也保留 Magpie 复查机会", async () => {
+  const original = globalThis.fetch
+  try {
+    globalThis.fetch = async () => Response.json({
+      code: 0, data: { enabled: false, next_claim_at: new Date(Date.now() + 3600000).toISOString() },
+    })
+    const plugin = await XingchiPlugin({}, {})
+    const result = await plugin.auth.checkin(async () => ({ type: "api", key: "sk-x", metadata: { accessToken: "jwt" } }))
+    expect(result.outcome).toBe("inactive")
+    expect(result).not.toHaveProperty("until")
+  } finally {
+    globalThis.fetch = original
+  }
+})
 
 test("倍率标签与分组标记", () => {
   expect(rateLabel(0.5)).toBe("0.5x")

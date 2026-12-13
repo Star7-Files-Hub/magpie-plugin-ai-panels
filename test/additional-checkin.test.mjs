@@ -41,9 +41,10 @@ for (const adapter of Object.keys(panels)) {
     if (adapter === "qingxiang") data.streak = 900
     const state = normalizeCheckinStatus(adapter, data)
     expect(state).toMatchObject({ enabled: true, done: false, canClaim: true, amount: 3.5, streak: 2 })
-    expect(Number.isFinite(Date.parse(state.until))).toBe(true)
-    expect(state.until).not.toBe("2099-01-01T00:00:00Z")
+    expect(state.until).toBeUndefined()
     const window = checkinWindow(adapter, doneState())
+    expect(window.resetsAt).toMatch(/T16:00:00\.000Z$/)
+    expect(Date.parse(window.resetsAt)).toBeGreaterThan(Date.now())
     expect(window.display).toContain("连续 2 天")
     expect(window.name).toBe("每日签到")
   })
@@ -62,7 +63,9 @@ for (const adapter of Object.keys(panels)) {
       }
       return responseOf(call.method === "POST" ? claimOf(adapter) : stateOf(adapter))
     }, async calls => {
-      expect(await perform()).toMatchObject({ outcome: "claimed", credit: 3.5, streak: 3 })
+      const result = await perform()
+      expect(result).toMatchObject({ outcome: "claimed", credit: 3.5, streak: 3 })
+      expect(result).not.toHaveProperty("until")
       expect(calls.map(call => `${call.method} ${call.url.pathname}`)).toEqual([
         `GET ${CHECKIN_PATHS[adapter].status}`,
         `POST ${CHECKIN_PATHS[adapter].claim}`,
@@ -73,7 +76,9 @@ for (const adapter of Object.keys(panels)) {
   test(`${adapter} 活动关闭或已签只读一次状态，缺会话完全不请求`, async () => {
     for (const [data, outcome] of [[{ enabled: false }, "inactive"], [doneState(), "done"]]) {
       await withFetch(() => responseOf(data), async calls => {
-        expect((await perform()).outcome).toBe(outcome)
+        const result = await perform()
+        expect(result.outcome).toBe(outcome)
+        expect(result).not.toHaveProperty("until")
         expect(calls).toHaveLength(1)
         expect(calls[0].method).toBe("GET")
       })
@@ -147,11 +152,13 @@ for (const adapter of Object.keys(panels)) {
       expect((await perform()).outcome).toBe("failed")
       expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
     })
+    const until = new Date(Date.now() + 3600000).toISOString()
     let reads = 0
     await withFetch(call => call.method === "POST" ? Response.json({ error: "already claimed" }, { status: 409 })
-      : responseOf(reads++ ? doneState() : stateOf(adapter)), async calls => {
+      : responseOf(reads++ ? { ...doneState(), next_claim_at: until } : stateOf(adapter)), async calls => {
       const result = await perform()
       expect(result.outcome).toBe("done")
+      expect(result.until).toBe(until)
       expect(result.credit).toBeUndefined()
       expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
     })
@@ -274,6 +281,31 @@ for (const adapter of Object.keys(panels)) {
     })
   })
 }
+
+test("OmniAI 仅用服务端明确给出的未来重置时间暂停复查", async () => {
+  const site = { checkin: "omniai", panelBaseUrl: "https://omniai.example.test" }
+  const until = new Date(Date.now() + 3600000).toISOString()
+  for (const value of [undefined, "bad-date", "2000-01-01T00:00:00Z", "2099-02-30T12:00:00Z", "2099-01-01T00:00:00", until]) {
+    const state = { enabled: true, checked_in: true, can_checkin: false, next_reset_at: value }
+    await withFetch(() => responseOf(state), async calls => {
+      const result = await performCheckin({ site, token: "panel-session" })
+      expect(result.outcome).toBe("done")
+      if (value === until) expect(result.until).toBe(until)
+      else expect(result).not.toHaveProperty("until")
+      expect(calls.map(call => call.method)).toEqual(["GET"])
+    })
+  }
+})
+
+test("OpenMinds 暂无可领额度时保留宿主复查机会", async () => {
+  const site = { checkin: "openminds", panelBaseUrl: "https://openminds.example.test" }
+  await withFetch(() => responseOf({ enabled: true, claimed_today: false, available: 0 }), async calls => {
+    const result = await performCheckin({ site, token: "panel-session" })
+    expect(result.outcome).toBe("ineligible")
+    expect(result).not.toHaveProperty("until")
+    expect(calls.map(call => call.method)).toEqual(["GET"])
+  })
+})
 
 test("轻享 already_checked_in 优先于 reward_amount，不把重复签到的 0 算为到账", async () => {
   await withFetch(call => responseOf(call.method === "POST"

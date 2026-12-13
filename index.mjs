@@ -36,8 +36,8 @@ import { createTurnLimitCache, isTurnLimit, parseTurnFeedback, turnLimitScope } 
 import { inspectStreamTurnLimit } from "./stream-limits.mjs"
 import { SITE_PRESETS, resolveSitePreset } from "./site-presets.mjs"
 import { checkinRequest, checkinWindow, performCheckin } from "./site-checkin.mjs"
-import { accountCheckinControls, accountCheckinEnabled, setAccountCheckin, withAccountCheckin } from "./account-checkin.mjs"
-import { readCheckinSchedule } from "./checkin-schedule.mjs"
+import { legacyAccountOptOut, restoreAccountCheckin, restoreCheckinAction, withAccountCheckin } from "./account-checkin.mjs"
+import { legacyCheckinOptions, readCheckinSchedule } from "./checkin-schedule.mjs"
 import { resolveNinekApiKey, ninekUsage, performNinekCheckin } from "./ninek.mjs"
 import {
   applyRequestHeaders,
@@ -1514,12 +1514,14 @@ async function createSitePlugin(input, options, preset) {
   })
   // 面板地址默认跟着网关走（同一个主机的 /api/v1），也可以单独配。
   const panelBase = site.panelBaseUrl
-  // Magpie 的供应商总开关是插件设置；账号级开关由宿主自己的签到设置管理。
-  const autoCheckinEnabled = () => {
+  const checkinOptions = site.checkin ? await legacyCheckinOptions(input, PROVIDER) : []
+  const followsMagpie = () => {
+    // Magpie returns false for undeclared options, even on a fresh install.
+    if (!checkinOptions.length) return true
     try {
-      return input?.magpie?.option?.(PROVIDER, "auto-checkin") !== false
+      return input.magpie.option(PROVIDER, "auto-checkin") === true
     } catch {
-      return true
+      return false
     }
   }
   // Responses 可选预设 UA；Claude 请求沿用真实客户端发送的 UA。
@@ -1555,29 +1557,33 @@ async function createSitePlugin(input, options, preset) {
     else out.error = error
     return out
   }
-  const withCheckinControls = async (reading, auth) => {
+  const withCheckinStatus = async (reading, auth) => {
     if (!site.checkin || !panelTokenOf(auth) || authMismatch(auth)) return reading
-    const controls = accountCheckinControls(auth)
-    const schedule = await readCheckinSchedule(input, PROVIDER, { providerEnabled: autoCheckinEnabled(), auth })
-    return { ...reading, windows: [...(reading.windows ?? []), ...controls.windows, schedule], actions: controls.actions }
+    const schedule = await readCheckinSchedule(input, PROVIDER, { providerEnabled: followsMagpie(), auth })
+    return {
+      ...reading, windows: [...(reading.windows ?? []), schedule],
+      ...(legacyAccountOptOut(auth) ? { actions: [restoreCheckinAction] } : {}),
+    }
   }
-  const runAccountCheckin = async (getAuth, manual = false, signal) => {
-    if (!manual && !autoCheckinEnabled()) return { outcome: "inactive", message: "此站点的自动签到已关闭" }
+  // Both manual and scheduled runs enter through Magpie's account-scoped hook.
+  const checkin = async getAuth => {
     const first = await getAuth()
     return withAccountCheckin(input, PROVIDER, first, async () => {
+      if (!followsMagpie()) return { outcome: "inactive", message: "请在供应商编辑页开启「恢复跟随 Magpie 每日签到」" }
       const auth = await getAuth()
       if (!apiKeyOf(auth)) return { outcome: "failed", message: "账号未登录" }
       const mismatch = authMismatch(auth)
       if (mismatch) return { outcome: "failed", message: mismatch }
-      if (!manual && !accountCheckinEnabled(auth)) return { outcome: "inactive", message: "本账号的自动签到已关闭" }
+      if (legacyAccountOptOut(auth)) return { outcome: "inactive", message: "请在本账号用量卡片上点击「恢复跟随 Magpie 每日签到」" }
       const ua = pickUserAgent(null, userAgent)
+      const token = String(panelTokenOf(auth) ?? "").trim()
       if (site.panelKind === "ninek") {
-        return performNinekCheckin({ site, token: String(panelTokenOf(auth) ?? "").trim(), ua, signal })
+        return performNinekCheckin({ site, token, ua })
       }
       return performCheckin({
-        site, token: String(panelTokenOf(auth) ?? "").trim(), ua, signal,
+        site, token, ua,
         refresh: async () => {
-          const renewed = await refreshPanelSession(panelBase, refreshTokenOf(auth), ua, signal)
+          const renewed = await refreshPanelSession(panelBase, refreshTokenOf(auth), ua)
           if (!renewed) return ""
           await persistPanelSession(input, auth, renewed, PROVIDER)
           return renewed.accessToken
@@ -1601,20 +1607,7 @@ async function createSitePlugin(input, options, preset) {
     auth: {
       provider: PROVIDER,
       icon: site.icon,
-      options: site.checkin ? [{
-        key: "auto-checkin",
-        label: "Allow automatic check-in",
-        labels: { zh: "允许此站自动签到", "zh-TW": "允許此站自動簽到", ja: "毎日の自動チェックイン", de: "Automatische tägliche Anmeldung" },
-        description: "Permit check-in for this site. Also enable Magpie's Daily check-in schedule; this permission alone does not start it.",
-        descriptions: {
-          zh: "还需在 Magpie 的「每日签到」中启用此站调度；仅打开本开关不会定时签到。账号额度卡片会显示实际调度状态。",
-          "zh-TW": "還需在 Magpie 的「每日簽到」中啟用此站排程；僅打開本開關不會定時簽到。帳號額度卡片會顯示實際排程狀態。",
-          ja: "Magpie がこのサイトのログイン済みアカウントを毎日自動チェックインします。",
-          de: "Magpie meldet die angemeldeten Konten dieser Seite täglich automatisch an.",
-        },
-        default: true,
-        placement: "top",
-      }] : [],
+      options: checkinOptions,
       methods: [
         {
           // 点一下就能登录：起一个浏览器窗口让用户正常登录，
@@ -1825,7 +1818,7 @@ async function createSitePlugin(input, options, preset) {
         if (mismatch) return { error: mismatch, windows: [] }
         const ua = pickUserAgent(null, userAgent)
         if (site.panelKind === "ninek") {
-          return withCheckinControls(await ninekUsage(site, auth, ua, AbortSignal.timeout(15000),
+          return withCheckinStatus(await ninekUsage(site, auth, ua, AbortSignal.timeout(15000),
             gatewayRequestHeaders(auth, key, `${baseUrl}/user/balance`, "GET")), auth)
         }
         try {
@@ -1836,7 +1829,7 @@ async function createSitePlugin(input, options, preset) {
             redirect: "error",
             signal: AbortSignal.timeout(15000),
           })
-          if (!res.ok) return withCheckinControls(site.id === "xingchi"
+          if (!res.ok) return withCheckinStatus(site.id === "xingchi"
             ? { error: `${site.name} answered ${res.status}`, windows: [] }
             : await panelUsageFallback(auth, ua, `${site.name} 用量接口返回 HTTP ${res.status}`), auth)
           const raw = await res.json()
@@ -1925,30 +1918,25 @@ async function createSitePlugin(input, options, preset) {
           // 顶层余额：magpie 记历史，账号卡片据此画走势图
           const shown = Number.isFinite(balance) ? balance : remaining
           if (Number.isFinite(shown)) out.balance = `${shown.toFixed(2)} ${unit}`
-          return withCheckinControls(out, panel.auth)
+          return withCheckinStatus(out, panel.auth)
         } catch (err) {
-          if (site.id !== "xingchi") return withCheckinControls(await panelUsageFallback(auth, ua, String(err?.message ?? err)), auth)
-          return withCheckinControls({ error: String(err?.message ?? err), windows: [] }, auth)
+          if (site.id !== "xingchi") return withCheckinStatus(await panelUsageFallback(auth, ua, String(err?.message ?? err)), auth)
+          return withCheckinStatus({ error: String(err?.message ?? err), windows: [] }, auth)
         }
       },
-      ...(site.checkin ? { async checkin(getAuth) {
-        return runAccountCheckin(getAuth)
-      },
-      async action(getAuth, _provider, { id, signal } = {}) {
-        signal?.throwIfAborted()
-        const auth = await getAuth()
-        if (!apiKeyOf(auth)) throw new Error("账号未登录")
-        const mismatch = authMismatch(auth)
-        if (mismatch) throw new Error(mismatch)
-        if (!panelTokenOf(auth)) throw new Error("该账号没有网页会话令牌，请通过浏览器或网页令牌登录")
-        if (id === "enable-account-checkin" || id === "disable-account-checkin") {
-          return setAccountCheckin(input, PROVIDER, getAuth, id === "enable-account-checkin")
-        }
-        if (id !== "checkin-now") throw new Error("未知账号操作")
-        const result = await runAccountCheckin(getAuth, true, signal)
-        if (!["claimed", "done"].includes(result.outcome)) throw new Error(result.message ?? "签到失败")
-        return { message: result.message }
-      } } : {}),
+      ...(site.checkin ? {
+        checkin,
+        async action(getAuth, _provider, { id, signal } = {}) {
+          if (id !== restoreCheckinAction.id) throw new Error("未知账号操作")
+          signal?.throwIfAborted()
+          return restoreAccountCheckin(input, PROVIDER, getAuth, auth => {
+            if (!apiKeyOf(auth)) throw new Error("账号未登录")
+            const mismatch = authMismatch(auth)
+            if (mismatch) throw new Error(mismatch)
+            if (!panelTokenOf(auth)) throw new Error("该账号没有网页会话令牌，请通过浏览器或网页令牌登录")
+          }, signal)
+        },
+      } : {}),
       // magpie 自己的钩子：账号的会话快过期时由 magpie 调，续期后写回账号。
       // 面板令牌过期不影响网关请求，但签到要用，所以两者都要保住。
       ...(site.panelKind === "ninek" ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {

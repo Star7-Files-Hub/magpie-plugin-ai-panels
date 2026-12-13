@@ -32,8 +32,16 @@ function nextMidnight() {
   return new Date((Math.floor((Date.now() + offset) / day) + 1) * day - offset).toISOString()
 }
 
-function nextReset(value) {
-  return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : nextMidnight()
+function nextReset(adapter, data) {
+  const value = adapter === "omniai" ? data?.next_reset_at : data?.next_claim_at
+  // Magpie uses until to suppress early rechecks. Require an explicit future
+  // timestamp with a timezone, not a date interpreted in the machine's zone.
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return
+  if (Date.parse(value) > Date.now() && new Date(value.slice(0, 10)).getUTCDate() === Number(value.slice(8, 10))) return value
+}
+
+function checkinDetails({ until, streak }) {
+  return { ...(until ? { until } : {}), ...(streak !== undefined ? { streak } : {}) }
 }
 
 export function normalizeCheckinStatus(adapter, data) {
@@ -65,7 +73,7 @@ export function normalizeCheckinStatus(adapter, data) {
   return {
     enabled: data.enabled, done: checked === true, canClaim, amount,
     streak,
-    until: nextReset(adapter === "omniai" ? data.next_reset_at : data.next_claim_at),
+    until: nextReset(adapter, data),
   }
 }
 
@@ -99,7 +107,7 @@ export function checkinWindow(adapter, data) {
     : state.done ? `今日已领取${state.streak !== undefined ? ` · ${adapter === "omniai" || additionalAdapter(adapter) ? "连续" : "累计"} ${state.streak} 天` : ""}`
       : !state.canClaim ? "当前没有可领取额度"
         : `今日可领取${state.amount !== undefined ? ` · ${state.amount} 额度` : ""}`
-  return { name, display, resetsAt: state.until, aside: true }
+  return { name, display, resetsAt: state.until ?? nextMidnight(), aside: true }
 }
 
 export async function performCheckin({ site, token, ua, refresh, signal }) {
@@ -130,8 +138,8 @@ export async function performCheckin({ site, token, ua, refresh, signal }) {
     if (!read.ok) return { outcome: "failed", message: `读取签到状态失败：${read.message}` }
     const state = normalizeCheckinStatus(site.checkin, read.data)
     if (!state) return { outcome: "failed", message: "签到状态返回异常，未执行领取" }
-    const common = { until: state.until, ...(state.streak !== undefined ? { streak: state.streak } : {}) }
-    if (!state.enabled) return { ...common, outcome: "inactive", message: "站点当前没有开启每日签到活动" }
+    if (!state.enabled) return { outcome: "inactive", message: "站点当前没有开启每日签到活动" }
+    const common = checkinDetails(state)
     if (state.done) return { ...common, outcome: "done", message: "今天已经领取过每日额度" }
     if (!state.canClaim) return { ...common, outcome: "ineligible", message: "当前没有可领取额度" }
 
@@ -150,12 +158,13 @@ export async function performCheckin({ site, token, ua, refresh, signal }) {
     if (claim.ok && flagValid && amount !== undefined) {
       const rawStreak = site.checkin === "qingxiang" ? claim.data?.current_streak : claim.data?.streak ?? claim.data?.status?.total_count
       const streak = (additionalAdapter(site.checkin) ? count(rawStreak) : numeric(rawStreak)) ?? state.streak
-      return { ...common, outcome: "claimed", credit: amount, ...(streak !== undefined ? { streak } : {}), message: `签到成功，获得 ${amount} 额度` }
+      const until = nextReset(site.checkin, claim.data?.status) ?? nextReset(site.checkin, claim.data) ?? state.until
+      return { ...checkinDetails({ until, streak }), outcome: "claimed", credit: amount, message: `签到成功，获得 ${amount} 额度` }
     }
     // 返回不明确时只复查状态，避免重复发送领取请求。
     const after = await request("status")
     const checked = after.ok && normalizeCheckinStatus(site.checkin, after.data)
-    if (checked?.done) return { ...common, outcome: "done", message: "今天已经领取过每日额度" }
+    if (checked?.done) return { ...checkinDetails(checked), outcome: "done", message: "今天已经领取过每日额度" }
     return { outcome: "failed", message: `签到失败：${claim.ok ? "领取结果格式异常" : claim.message}` }
   } catch (error) {
     return { outcome: "failed", message: `签到请求失败：${String(error?.message ?? error)}` }

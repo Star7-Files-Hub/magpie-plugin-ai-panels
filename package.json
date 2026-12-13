@@ -1,7 +1,7 @@
 {
   "name": "magpie-plugin-ai-panels",
-  "version": "0.6.8",
-  "description": "Magpie 多站点 AI 面板：星驰、OpenMinds、OmniAI、轻享、雍和与 NineK，支持模型/API/密钥独立请求头、GitHub 浏览器登录及自定义每日签到时间",
+  "version": "0.6.9",
+  "description": "Magpie 多站点 AI 面板，支持星驰、OpenMinds、OmniAI、轻享、雍和与 NineK 的原生每日签到和按模型、API、密钥设置请求头",
   "type": "module",
   "main": "./index.mjs",
   "scripts": {
@@ -64,8 +64,8 @@
     "icon": "https://raw.githubusercontent.com/Star7-Files-Hub/magpie-plugin-ai-panels/main/icon.svg",
     "name": "多站点 AI 面板",
     "summary": {
-      "en": "Six AI API providers with per-model, per-endpoint and per-key headers, NineK GitHub browser sign-in, independent account check-in controls and custom daily check-in times through Magpie.",
-      "zh": "星驰、OpenMinds、OmniAI、轻享、雍和与 NineK 六站预设，支持按模型/API/密钥设置请求头、NineK GitHub 浏览器登录、独立账号签到和自定义每日签到时间。"
+      "en": "Six AI providers with per-model, per-endpoint and per-key headers, NineK GitHub sign-in and Magpie’s native daily check-ins with account controls and custom schedules.",
+      "zh": "星驰、OpenMinds、OmniAI、轻享、雍和与 NineK 六站预设，支持按模型、API、密钥设置请求头和 NineK GitHub 登录。使用 Magpie 原生每日签到，可选账号和签到时间。"
     },
     "maxConcurrency": 4,
     "panels": [

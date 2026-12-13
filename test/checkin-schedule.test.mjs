@@ -8,9 +8,9 @@ const provider = "openminds"
 const account = "openminds#fixture"
 const gates = { providerEnabled: true, auth: { metadata: {} }, account }
 
-test("插件开关默认允许不能让缺省关闭的宿主调度显示开启", () => {
+test("原生调度默认关闭，提示用量页入口", () => {
   expect(deriveCheckinSchedule({}, provider, gates)).toEqual({
-    name: "每日自动签到调度", display: "未启用：Magpie 每日签到未开启", aside: true,
+    name: "每日自动签到调度", display: "未启用 · Magpie 每日签到未开启，请在用量页打开「自动签到」", aside: true,
   })
   expect(deriveCheckinSchedule({ pluginCheckins: { xingchi: true } }, provider, gates).display).toContain("Magpie 每日签到未开启")
   expect(deriveCheckinSchedule({ pluginCheckins: null, checkinOff: null }, provider, gates).display).toContain("Magpie 每日签到未开启")
@@ -24,7 +24,7 @@ test("准确读取原始供应商 ID，不把编辑页别名当成调度设置",
 
 test("账号排除项精确匹配 provider|存储账号 ID，不影响同供应商其他账号", () => {
   const settings = { pluginCheckins: { openminds: true }, checkinOff: [`${provider}|${account}`] }
-  expect(deriveCheckinSchedule(settings, provider, gates).display).toBe("未启用：本账号已被 Magpie 排除")
+  expect(deriveCheckinSchedule(settings, provider, gates).display).toBe("未启用 · 本账号已被 Magpie 排除")
   expect(deriveCheckinSchedule(settings, provider, { ...gates, account: "openminds#other" }).display).toStartWith("已开启")
   expect(deriveCheckinSchedule({ ...settings, checkinOff: [account, `openminds-plugin|${account}`, "openminds|same@example.test"] }, provider, gates).display).toStartWith("已开启")
 })
@@ -37,9 +37,9 @@ test("没有 # 后缀的宿主账号 ID 也使用精确的 provider|account 映�
 test("所有关闭原因都可见，明确关闭优先于未知或允许状态", () => {
   const settings = { pluginCheckins: { openminds: false }, checkinOff: [`${provider}|${account}`] }
   const display = deriveCheckinSchedule(settings, provider, { ...gates, providerEnabled: false, auth: { metadata: { autoCheckin: false } } }).display
-  for (const reason of ["站点签到开关已关闭", "本账号签到开关已关闭", "Magpie 每日签到未开启", "本账号已被 Magpie 排除"]) expect(display).toContain(reason)
-  expect(deriveCheckinSchedule(null, provider, { ...gates, providerEnabled: false }).display).toBe("未启用：站点签到开关已关闭")
-  expect(deriveCheckinSchedule(null, provider, { ...gates, auth: { metadata: { autoCheckin: false } } }).display).toBe("未启用：本账号签到开关已关闭")
+  for (const reason of ["恢复跟随 Magpie 每日签到", "旧版已关闭本账号签到", "Magpie 每日签到未开启", "本账号已被 Magpie 排除"]) expect(display).toContain(reason)
+  expect(deriveCheckinSchedule(null, provider, { ...gates, providerEnabled: false }).display).toContain("恢复跟随 Magpie 每日签到")
+  expect(deriveCheckinSchedule(null, provider, { ...gates, auth: { metadata: { autoCheckin: false } } }).display).toContain("旧版已关闭本账号签到")
 })
 
 test("宿主配置或账号范围未知时不能断言实际开启", () => {

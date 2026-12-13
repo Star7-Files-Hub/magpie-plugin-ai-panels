@@ -78,7 +78,7 @@ test("NineK 拒绝跨站路径、带凭据地址和取消后的请求", async ()
   })
 })
 
-test("NineK 严格解析 camelCase 签到状态并按北京时间午夜重置", () => {
+test("NineK 严格解析 camelCase 签到状态，仅在额度卡片显示预计的北京时间午夜重置", () => {
   expect(normalizeNinekCheckin(state())).toMatchObject({ enabled: true, done: false, canClaim: true, minAmount: 0.1, maxAmount: 0.5 })
   expect(normalizeNinekCheckin(done({ rewardAmount: 0 }))).toMatchObject({ done: true, canClaim: false, amount: 0 })
   expect(normalizeNinekCheckin({ enabled: false, checkedIn: false })).toMatchObject({ enabled: false, canClaim: false })
@@ -108,7 +108,9 @@ test("NineK 先读取状态再无请求体签到，不向通用 Sub2API 路由�
     expect(call.init.body).toBeUndefined()
     return response(call.method === "POST" ? done() : state())
   }, async calls => {
-    expect(await perform()).toMatchObject({ outcome: "claimed", credit: 0.25 })
+    const result = await perform()
+    expect(result).toMatchObject({ outcome: "claimed", credit: 0.25 })
+    expect(result).not.toHaveProperty("until")
     expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
   })
 })
@@ -116,7 +118,9 @@ test("NineK 先读取状态再无请求体签到，不向通用 Sub2API 路由�
 test("NineK 已签、未开放、异常状态和缺会话均不发领取", async () => {
   for (const [data, outcome] of [[done(), "done"], [{ enabled: false, checkedIn: false }, "inactive"], [{ enabled: true }, "failed"]]) {
     await withFetch(() => response(data), async calls => {
-      expect((await perform()).outcome).toBe(outcome)
+      const result = await perform()
+      expect(result.outcome).toBe(outcome)
+      expect(result).not.toHaveProperty("until")
       expect(calls.map(call => call.method)).toEqual(["GET"])
     })
   }
@@ -152,6 +156,7 @@ test("NineK 领取异常或超时后只复查一次，不重发也不虚报奖�
     await withFetch(call => call.method === "POST" ? claim() : response(reads++ && recheckDone ? done() : state()), async calls => {
       const result = await perform()
       expect(result.outcome).toBe(recheckDone ? "done" : "failed")
+      expect(result).not.toHaveProperty("until")
       expect(result.credit).toBeUndefined()
       expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
     })

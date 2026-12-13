@@ -133,7 +133,7 @@ export function normalizeNinekCheckin(data) {
   const amount = nonnegative(data.rewardAmount), minAmount = nonnegative(data.minAmount), maxAmount = nonnegative(data.maxAmount)
   if (["rewardAmount", "minAmount", "maxAmount"].some(name => data[name] !== undefined && data[name] !== null && nonnegative(data[name]) === undefined)) return null
   if (data.enabled && (data.checkedIn ? amount === undefined : minAmount === undefined || maxAmount === undefined || minAmount > maxAmount)) return null
-  return { enabled: data.enabled, done: data.checkedIn, canClaim: data.enabled && !data.checkedIn, amount, minAmount, maxAmount, until: nextMidnight() }
+  return { enabled: data.enabled, done: data.checkedIn, canClaim: data.enabled && !data.checkedIn, amount, minAmount, maxAmount }
 }
 
 export function ninekCheckinWindow(data) {
@@ -142,7 +142,8 @@ export function ninekCheckinWindow(data) {
   const display = !state.enabled ? "当前未开放" : state.done
     ? `今日已签到 · 获得 ${state.amount.toFixed(6)} USD`
     : `今日可签到 · ${state.minAmount.toFixed(6)}–${state.maxAmount.toFixed(6)} USD`
-  return { name: "每日签到", display, resetsAt: state.until, aside: true }
+  // NineK does not report a reset time. Keep the estimate on the usage card.
+  return { name: "每日签到", display, resetsAt: nextMidnight(), aside: true }
 }
 
 export async function performNinekCheckin({ site, token, ua, signal }) {
@@ -155,9 +156,8 @@ export async function performNinekCheckin({ site, token, ua, signal }) {
     if (!read.ok) return { outcome: "failed", message: `读取 NineK 签到状态失败：${read.message}` }
     const state = normalizeNinekCheckin(read.data)
     if (!state) return { outcome: "failed", message: "NineK 签到状态格式异常，未执行领取" }
-    const common = { until: state.until }
-    if (!state.enabled) return { ...common, outcome: "inactive", message: "NineK 当前未开放每日签到" }
-    if (state.done) return { ...common, outcome: "done", message: "NineK 今天已经签到" }
+    if (!state.enabled) return { outcome: "inactive", message: "NineK 当前未开放每日签到" }
+    if (state.done) return { outcome: "done", message: "NineK 今天已经签到" }
     let claim
     try { claim = await request("POST") } catch (error) {
       signal?.throwIfAborted()
@@ -165,11 +165,11 @@ export async function performNinekCheckin({ site, token, ua, signal }) {
     }
     if (expired(claim)) return { outcome: "failed", message: expiredMessage }
     const result = claim.ok && normalizeNinekCheckin(claim.data)
-    if (result?.enabled && result.done) return { ...common, outcome: "claimed", credit: result.amount, message: `NineK 签到成功，获得 ${result.amount.toFixed(6)} USD` }
+    if (result?.enabled && result.done) return { outcome: "claimed", credit: result.amount, message: `NineK 签到成功，获得 ${result.amount.toFixed(6)} USD` }
     // Never repeat a claim after an ambiguous result; confirm with a read only.
     const after = await request("GET")
     if (expired(after)) return { outcome: "failed", message: expiredMessage }
-    if (after.ok && normalizeNinekCheckin(after.data)?.done) return { ...common, outcome: "done", message: "NineK 今天已经签到" }
+    if (after.ok && normalizeNinekCheckin(after.data)?.done) return { outcome: "done", message: "NineK 今天已经签到" }
     return { outcome: "failed", message: `NineK 签到失败：${claim.ok ? "领取结果格式异常" : claim.message}` }
   } catch (error) {
     return { outcome: "failed", message: `NineK 签到请求失败：${String(error?.message ?? error)}` }

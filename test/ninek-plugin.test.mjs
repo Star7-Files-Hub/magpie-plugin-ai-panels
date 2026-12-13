@@ -30,7 +30,7 @@ async function withFetch(handler, run) {
   try { return await run(calls) } finally { globalThis.fetch = original }
 }
 
-test("NineK 预设注册独立供应商、GitHub 登录和显式签到开关，模型使用 /api/v1", async () => {
+test("NineK 预设注册独立供应商、GitHub 登录和原生签到，模型使用 /api/v1", async () => {
   const hooks = await NineKPlugin({}, {})
   const config = {}
   await hooks.config(config)
@@ -39,7 +39,8 @@ test("NineK 预设注册独立供应商、GitHub 登录和显式签到开关，�
   expect(hooks.auth.icon).toBe(site.icon)
   expect(hooks.auth.methods[0]).toMatchObject({ type: "oauth" })
   expect(hooks.auth.methods[0].label).toContain("GitHub")
-  expect(hooks.auth.options.find(option => option.key === "auto-checkin")).toBeDefined()
+  expect(typeof hooks.auth.checkin).toBe("function")
+  expect(hooks.auth.options).toEqual([])
   expect(hooks.auth.methods[2].prompts.some(prompt => prompt.key === "refreshToken")).toBe(false)
   expect(hooks.auth.refresh).toBeUndefined()
   expect(hooks.auth.refreshLead).toBeUndefined()
@@ -109,9 +110,9 @@ test("NineK 纯 API key 读取密钥余额并应用 API 请求头，不显示签
     const reading = await hooks.auth.usage(async () => auth)
     expect(reading.balance).toBe("5.125000 USD")
     expect(reading.actions).toBeUndefined()
-    expect(reading.windows.some(window => window.name === "本账号自动签到")).toBe(false)
+    expect(reading.windows.some(window => window.name === "每日自动签到调度")).toBe(false)
     expect((await hooks.auth.checkin(async () => auth)).outcome).toBe("ineligible")
-    await expect(hooks.auth.action(async () => auth, {}, { id: "checkin-now" })).rejects.toThrow("网页会话令牌")
+    await expect(hooks.auth.action(async () => auth, {}, { id: "checkin-now" })).rejects.toThrow("未知账号操作")
     expect(calls).toHaveLength(1)
   })
 })
@@ -165,7 +166,7 @@ test("NineK 模型请求逐层合并 key、API 与模型请求头，外站请求
   })
 })
 
-test("NineK 面板余额和签到状态仅使用网站 JWT，附带账号开关及真实调度提示", async () => {
+test("NineK 面板余额和签到状态仅使用网站 JWT，旧版已关闭时只展示恢复操作", async () => {
   const hooks = await NineKPlugin({}, { modelApiHeaders: { apis: { "GET /api/user/me": { "X-Model-Only": "private" } } } })
   const auth = authOf({ autoCheckin: false, requestHeaders: { Authorization: "Bearer fixture-api-override", "X-Account-Only": "private" } })
   await withFetch(call => {
@@ -178,16 +179,16 @@ test("NineK 面板余额和签到状态仅使用网站 JWT，附带账号开关�
   }, async calls => {
     const reading = await hooks.auth.usage(async () => auth)
     expect(reading.balance).toBe("12.500000 USD")
-    expect(reading.actions.map(action => action.id)).toEqual(["checkin-now", "enable-account-checkin"])
-    expect(reading.windows.find(window => window.name === "本账号自动签到").display).toBe("已关闭")
-    expect(reading.windows.find(window => window.name === "每日自动签到调度").display).toContain("本账号签到开关已关闭")
+    expect(reading.actions.map(action => action.id)).toEqual(["restore-magpie-checkin"])
+    expect(reading.windows.some(window => window.name === "本账号自动签到")).toBe(false)
+    expect(reading.windows.find(window => window.name === "每日自动签到调度").display).toContain("旧版已关闭本账号签到")
     expect(calls).toHaveLength(2)
     expect(calls.every(call => call.method === "GET")).toBe(true)
   })
 })
 
 test("NineK 自动签到使用网站 JWT 执行 GET 后 POST，不带模型 API 的请求头", async () => {
-  const hooks = await NineKPlugin({}, {})
+  const hooks = await NineKPlugin({ magpie: { option: () => false } }, {})
   const auth = authOf({ requestHeaders: { Authorization: "Bearer fixture-api-override", "X-Account-Only": "private" } })
   await withFetch(call => {
     expect(call.url.pathname).toBe("/api/user/check-in")
@@ -197,39 +198,40 @@ test("NineK 自动签到使用网站 JWT 执行 GET 后 POST，不带模型 API 
   }, async calls => {
     const result = await hooks.auth.checkin(async () => auth)
     expect(result).toMatchObject({ outcome: "claimed", credit: 0.25 })
+    expect(result.until).toBeUndefined()
     expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
   })
 })
 
-test("NineK 站点与账号关闭时自动签到不发请求，手动签到仍可使用且并发只领取一次", async () => {
-  const auth = authOf({ autoCheckin: false })
-  const providerOff = await NineKPlugin({ magpie: { option: () => false } }, {})
-  const accountOff = await NineKPlugin({}, {})
+test("NineK 旧账号关闭时不发请求，普通账号由 Magpie 并发触发只领取一次", async () => {
+  const auth = authOf()
+  const hooks = await NineKPlugin({}, {})
   let done = false
   await withFetch(call => {
     expect(call.url.pathname).toBe("/api/user/check-in")
     if (call.method === "POST") done = true
     return panelResponse(checkinState(done))
   }, async calls => {
-    expect((await providerOff.auth.checkin(async () => authOf())).outcome).toBe("inactive")
-    expect((await accountOff.auth.checkin(async () => auth)).outcome).toBe("inactive")
+    expect((await hooks.auth.checkin(async () => authOf({ autoCheckin: false }))).outcome).toBe("inactive")
     expect(calls).toHaveLength(0)
     const results = await Promise.all([
-      providerOff.auth.action(async () => auth, {}, { id: "checkin-now" }),
-      providerOff.auth.action(async () => auth, {}, { id: "checkin-now" }),
+      hooks.auth.checkin(async () => auth),
+      hooks.auth.checkin(async () => auth),
     ])
-    expect(results.every(result => typeof result.message === "string")).toBe(true)
-    expect(calls.filter(call => call.method === "POST")).toHaveLength(1)
-    expect(auth.metadata.autoCheckin).toBe(false)
+    expect(results.map(result => result.outcome)).toEqual(["claimed", "done"])
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+    expect(auth).toEqual(authOf())
   })
 })
 
-test("NineK 账号签到开关独立保存，并保留网站 JWT、模型 key 和请求头", async () => {
+test("NineK 恢复旧账号只清除当前账号的关闭标记，保留网站 JWT、模型 key 和请求头", async () => {
   const accounts = {
     first: authOf({ requestHeaders: { "X-Account": "first" } }),
     second: { ...authOf(), key: "fixture-ninek-second-key" },
   }
-  let slot = "first"
+  const original = structuredClone(accounts)
+  accounts.first.metadata.autoCheckin = false
+  const slot = "first"
   const hooks = await NineKPlugin({
     magpie: { account: () => `ninek#${slot}` },
     client: { auth: {
@@ -242,16 +244,8 @@ test("NineK 账号签到开关独立保存，并保留网站 JWT、模型 key �
   }, {})
   const getAuth = async () => structuredClone(accounts[slot])
   await withFetch(() => { throw Error("保存开关不应请求网络") }, async calls => {
-    await hooks.auth.action(getAuth, {}, { id: "disable-account-checkin" })
-    expect(accounts.first.metadata.autoCheckin).toBe(false)
-    expect(accounts.second.metadata.autoCheckin).toBeUndefined()
-    expect(accounts.first).toMatchObject({ key: modelKey, metadata: { panelToken, requestHeaders: { "X-Account": "first" } } })
-    slot = "second"
-    await hooks.auth.action(getAuth, {}, { id: "disable-account-checkin" })
-    slot = "first"
-    await hooks.auth.action(getAuth, {}, { id: "enable-account-checkin" })
-    expect(accounts.first.metadata.autoCheckin).toBe(true)
-    expect(accounts.second.metadata.autoCheckin).toBe(false)
+    await hooks.auth.action(getAuth, {}, { id: "restore-magpie-checkin" })
+    expect(accounts).toEqual(original)
     expect(calls).toHaveLength(0)
   })
 })
@@ -263,8 +257,9 @@ test("NineK 站点绑定不匹配时不发送凭据，不尝试签到或刷新�
   await withFetch(() => { throw Error("绑定变更后不应发送凭据") }, async calls => {
     await expect(hooks.auth.loader(async () => auth)).rejects.toThrow("重新登录")
     expect((await hooks.auth.usage(async () => auth)).error).toContain("重新登录")
-    expect((await hooks.auth.checkin(async () => auth)).outcome).toBe("failed")
-    await expect(hooks.auth.action(async () => auth, {}, { id: "checkin-now" })).rejects.toThrow("重新登录")
+    const checkin = await hooks.auth.checkin(async () => auth)
+    expect(checkin.outcome).toBe("failed")
+    expect(checkin.message).toContain("重新登录")
     expect(await hooks.provider.models({ models: existing }, { auth })).toBe(existing)
     expect(calls).toHaveLength(0)
   })

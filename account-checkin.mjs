@@ -2,25 +2,15 @@ import { createHash } from "node:crypto"
 
 const running = new Map()
 
-export function accountCheckinEnabled(auth) {
-  return auth?.metadata?.autoCheckin !== false
+// Only accounts explicitly excluded by an older plugin need a migration.
+export const restoreCheckinAction = {
+  id: "restore-magpie-checkin",
+  label: "恢复跟随 Magpie 每日签到",
+  labels: { en: "Resume Magpie daily check-in", zh: "恢复跟随 Magpie 每日签到", "zh-TW": "恢復跟隨 Magpie 每日簽到" },
 }
 
-export function accountCheckinControls(auth) {
-  const enabled = accountCheckinEnabled(auth)
-  return {
-    windows: [{
-      name: "本账号自动签到",
-      display: enabled ? "已允许（仍受每日签到调度控制）" : "已关闭",
-      aside: true,
-    }],
-    actions: [
-      { id: "checkin-now", label: "立即签到", labels: { en: "Check in now", zh: "立即签到", "zh-TW": "立即簽到" } },
-      enabled
-        ? { id: "disable-account-checkin", label: "关闭本账号自动签到", labels: { en: "Disable auto check-in", zh: "关闭本账号自动签到", "zh-TW": "關閉本帳號自動簽到" } }
-        : { id: "enable-account-checkin", label: "允许本账号自动签到", labels: { en: "Allow auto check-in", zh: "允许本账号自动签到", "zh-TW": "允許本帳號自動簽到" } },
-    ],
-  }
+export function legacyAccountOptOut(auth) {
+  return auth?.metadata?.autoCheckin === false
 }
 
 function accountScope(input, provider, auth) {
@@ -44,15 +34,17 @@ export async function withAccountCheckin(input, provider, auth, run) {
   }
 }
 
-export async function setAccountCheckin(input, provider, getAuth, enabled) {
+export async function restoreAccountCheckin(input, provider, getAuth, validate, signal) {
   if (typeof input?.client?.auth?.set !== "function") throw new Error("宿主不支持保存账号设置")
   const first = await getAuth()
   return withAccountCheckin(input, provider, first, async () => {
-    const save = async stored => {
-      const auth = stored ?? await getAuth()
-      if (!auth || !(auth.key ?? auth.access ?? auth.metadata?.apiKey)) throw new Error("账号未登录")
-      const body = { ...auth, metadata: { ...auth.metadata, autoCheckin: enabled } }
-      await input.client.auth.set({ path: { id: provider }, body })
+    const save = async auth => {
+      signal?.throwIfAborted()
+      validate(auth)
+      if (!legacyAccountOptOut(auth)) throw new Error("本账号已跟随 Magpie 签到设置")
+      const metadata = { ...auth.metadata }
+      delete metadata.autoCheckin
+      await input.client.auth.set({ path: { id: provider }, body: { ...auth, metadata } })
     }
     if (typeof input?.client?.auth?.lock === "function") {
       let ran = false
@@ -62,6 +54,6 @@ export async function setAccountCheckin(input, provider, getAuth, enabled) {
       })
       if (!ran) throw new Error("宿主账号锁未执行设置写回")
     } else await save(await getAuth())
-    return { message: enabled ? "已允许本账号自动签到；还需在 Magpie 每日签到中开启此供应商并允许本账号" : "已关闭本账号自动签到；仍可点击立即签到" }
+    return { message: "本账号已恢复跟随 Magpie，请在用量页确认「自动签到」设置" }
   })
 }

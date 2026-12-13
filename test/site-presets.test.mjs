@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import * as plugins from "../index.mjs"
@@ -14,7 +14,7 @@ const factories = {
 }
 const checkinFactories = factories
 const allFactories = { ...factories, ninek: plugins.NineKPlugin }
-const until = "2026-12-11T16:00:00Z"
+const until = new Date(Date.now() + 86400000).toISOString()
 const stateOf = id => id === "omniai"
   ? { enabled: true, checked_in: false, can_checkin: true, amount: "30.00", streak: 2, next_reset_at: until }
   : id === "openminds" ? { enabled: true, claimed_today: false, available: 30 }
@@ -54,9 +54,8 @@ test("主入口注册六个供应商，预设可选，旧顶层站点选项只�
     expect(hooks.auth.icon).toMatch(/^data:image\/(?:svg\+xml|png);base64,[A-Za-z0-9+/=]+$/)
     expect(hooks.provider.id).toBe(id)
     expect(hooks.auth.methods).toHaveLength(3)
-    expect(hooks.auth.options).toEqual([
-      expect.objectContaining({ key: "auto-checkin", default: true, placement: "top" }),
-    ])
+    expect(typeof hooks.auth.checkin).toBe("function")
+    expect(hooks.auth.options).toEqual([])
   }
   expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek"])
   expect(new Set(Object.values(SITE_PRESETS).map(site => site.icon)).size).toBeGreaterThan(1)
@@ -183,14 +182,64 @@ for (const [id, factory] of Object.entries(allFactories)) {
   })
 }
 
-for (const [id, factory] of Object.entries(checkinFactories)) {
-  test(`${id} 关闭 provider 自动签到开关时不发起请求`, async () => {
-    const hooks = await factory({ magpie: { option: (_provider, key) => key === "auto-checkin" ? false : undefined } }, {})
-    await mockFetch(() => { throw Error("签到开关关闭后不应请求") }, async calls => {
-      const result = await hooks.auth.checkin(async () => authOf(id))
-      expect(result).toEqual({ outcome: "inactive", message: "此站点的自动签到已关闭" })
-      expect(calls).toHaveLength(0)
+test("新安装、设置不可读或仅其他站点曾关闭时，未声明的旧选项不会阻止 Magpie 签到", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "panel-checkin-"))
+  const file = join(directory, "settings.json")
+  const input = { directory, project: { id: "magpie" }, magpie: { option: () => false } }
+  const otherDisabled = JSON.stringify({ pluginOptions: { xingchi: { "auto-checkin": false }, openminds: {} } })
+  try {
+    await mockFetch(() => wrap("openminds", doneStateOf("openminds")), async calls => {
+      for (const settings of [undefined, "{", otherDisabled]) {
+        if (settings !== undefined) await writeFile(file, settings)
+        const hooks = await plugins.OpenMindsPlugin(input, {})
+        expect(hooks.auth.options).toEqual([])
+        expect((await hooks.auth.checkin(async () => authOf("openminds"))).outcome).toBe("done")
+        if (settings === undefined) expect(await readdir(directory)).not.toContain("settings.json")
+        else expect(await readFile(file, "utf8")).toBe(settings)
+      }
+      expect(calls.map(call => call.method)).toEqual(["GET", "GET", "GET"])
     })
+  } finally {
+    if (dirname(resolve(directory)) !== resolve(tmpdir()) || !directory.startsWith(join(tmpdir(), "panel-checkin-"))) throw Error("Unexpected test directory")
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+for (const [id, factory] of Object.entries(allFactories)) {
+  test(`${id} 仅旧版明确关闭时展示恢复选项，恢复后原生调度生效且不改写宿主配置`, async () => {
+    const directory = await mkdtemp(join(tmpdir(), "panel-checkin-"))
+    const file = join(directory, "settings.json")
+    const settings = { pluginCheckins: { [id]: true }, pluginOptions: { [id]: { "auto-checkin": false } } }
+    const input = { directory, project: { id: "magpie" }, magpie: { option: (provider, key) => settings.pluginOptions[provider]?.[key] === true } }
+    const done = () => id === "ninek" ? Response.json({ code: 200, data: { enabled: true, checkedIn: true, rewardAmount: 0.25 } }) : wrap(id, doneStateOf(id))
+    try {
+      const disabled = "\uFEFF" + JSON.stringify(settings)
+      await writeFile(file, disabled)
+      await mockFetch(done, async calls => {
+        const hooks = await factory(input, {})
+        expect(hooks.auth.options).toEqual([expect.objectContaining({ key: "auto-checkin", default: false })])
+        expect((await hooks.auth.checkin(async () => authOf(id))).outcome).toBe("inactive")
+        const noOptionApi = await factory({ directory, magpie: {} }, {})
+        expect((await noOptionApi.auth.checkin(async () => authOf(id))).outcome).toBe("inactive")
+        expect(calls).toHaveLength(0)
+        expect(await readFile(file, "utf8")).toBe(disabled)
+
+        settings.pluginOptions[id]["auto-checkin"] = true
+        const restored = JSON.stringify(settings)
+        await writeFile(file, restored)
+        expect((await hooks.auth.checkin(async () => authOf(id))).outcome).toBe("done")
+        const reloaded = await factory(input, {})
+        expect(reloaded.auth.options).toEqual([])
+        // The actual host returns false for every key the plugin no longer declares.
+        input.magpie.option = () => false
+        expect((await reloaded.auth.checkin(async () => authOf(id))).outcome).toBe("done")
+        expect(await readFile(file, "utf8")).toBe(restored)
+        expect(calls.map(call => call.method)).toEqual(["GET", "GET"])
+      })
+    } finally {
+      if (dirname(resolve(directory)) !== resolve(tmpdir()) || !directory.startsWith(join(tmpdir(), "panel-checkin-"))) throw Error("Unexpected test directory")
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 }
 
@@ -206,7 +255,7 @@ test("自定义地址同步到浏览器登录、面板与网关，显式登录 U
 for (const [id, factory] of Object.entries(checkinFactories)) {
   test(`${id} 使用专属签到路由、网页令牌和金额字段，不发送 API key 请求头`, async () => {
     const auth = authOf(id, { requestHeaders: { "x-secret": "gateway-only", authorization: "Bearer gateway-only" } })
-    const hooks = await factory({}, {})
+    const hooks = await factory({ magpie: { option: () => false } }, {})
     await mockFetch(call => {
       expect(call.url.origin).toBe(new URL(SITE_PRESETS[id].panelBaseUrl).origin)
       expect(call.headers.get("authorization")).toBe(`Bearer session-${id}`)
@@ -216,12 +265,12 @@ for (const [id, factory] of Object.entries(checkinFactories)) {
     }, async calls => {
       const result = await hooks.auth.checkin(async () => auth)
       expect(result.outcome).toBe("claimed")
-    expect(result.credit).toBe(30)
+      expect(result.credit).toBe(30)
       expect(calls.map(c => `${c.method} ${c.url.pathname}`)).toEqual([
         `GET ${CHECKIN_PATHS[id].status}`, `POST ${CHECKIN_PATHS[id].claim}`,
       ])
       if (id === "xingchi" || id === "omniai") expect(result.until).toBe(until)
-      if (id === "qingxiang" || id === "yonghe") expect(Number.isFinite(Date.parse(result.until))).toBe(true)
+      else expect(result.until).toBeUndefined()
     })
   })
 
@@ -320,7 +369,7 @@ test("OpenMinds 与 OmniAI 网关用量缺失时回退面板余额，不触发�
     }, async calls => {
       const result = await hooks.auth.usage(async () => authOf(id))
       expect(result.balance).toBe("18.00 USD")
-      expect(result.windows.map(window => window.name)).toContain("本账号自动签到")
+      expect(result.windows.map(window => window.name)).toContain("每日自动签到调度")
       expect(result.windows.some(window => window.name === "每日领取" || window.name === "每日签到")).toBe(true)
       expect(calls.every(c => c.method === "GET" && !c.url.pathname.includes("lottery"))).toBe(true)
     })
