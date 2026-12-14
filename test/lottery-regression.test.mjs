@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { XingchiPlugin, _internal } from "../index.mjs"
+import { OpenMindsPlugin, XingchiPlugin, _internal } from "../index.mjs"
 
 const base = "https://panel.invalid"
 const ok = data => Response.json({ code: 0, data })
@@ -187,4 +187,126 @@ test("HTTP 200 application errors do not consume pending work or report a prize"
   globalThis.fetch = async () => Response.json({ code: 1, message: "temporarily unavailable" })
   expect(await tick("pending")).toBeNull()
   expect((await gate()).pending.tickets).toBe(2)
+}))
+
+test("failed checkin never drains lottery tickets", () => fixture(async ({ plugin }) => {
+  const paths = []
+  globalThis.fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname
+    paths.push(`${init.method ?? "GET"} ${path}`)
+    if (path.endsWith("/user/checkin") && (init.method ?? "GET") === "GET") {
+      return ok({ enabled: true, claimed_today: false, amount: 100 })
+    }
+    if (path.endsWith("/user/checkin") && init.method === "POST") {
+      return Response.json({ message: "upstream failure" }, { status: 500 })
+    }
+    return ok({ enabled: true, available_tickets: 3 })
+  }
+  const res = await plugin.auth.checkin(async () => account("failed-checkin"))
+  expect(res.outcome).toBe("failed")
+  expect(paths.some(p => p.includes("/lottery"))).toBe(false)
+}))
+
+test("HTTP 200 checkin business errors do not drain lottery tickets", () => fixture(async ({ plugin }) => {
+  const paths = []
+  globalThis.fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname
+    paths.push(`${init.method ?? "GET"} ${path}`)
+    if (path.endsWith("/user/checkin") && (init.method ?? "GET") === "GET") {
+      return ok({ enabled: true, claimed_today: false, amount: 100 })
+    }
+    if (path.endsWith("/user/checkin") && init.method === "POST") {
+      return Response.json({ code: 1, reason: "CHECKIN_DISABLED", message: "签到活动暂未开放" })
+    }
+    return ok({ enabled: true, available_tickets: 3 })
+  }
+  const res = await plugin.auth.checkin(async () => account("biz-error"))
+  expect(res.outcome).toBe("failed")
+  expect(paths.some(p => p.includes("/lottery"))).toBe(false)
+}))
+
+test("lottery is drained only after checkin succeeds and stops after 20 actions", () => fixture(async ({ plugin }) => {
+  let draws = 0
+  globalThis.fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname
+    if (path.endsWith("/user/checkin") && (init.method ?? "GET") === "GET") {
+      return ok({ enabled: true, claimed_today: false, amount: 100, total_count: 1 })
+    }
+    if (path.endsWith("/user/checkin") && init.method === "POST") {
+      return ok({ amount: 100, status: { total_count: 2 } })
+    }
+    if (path.endsWith("/lottery") && (init.method ?? "GET") === "GET") {
+      return ok({ enabled: true, available_tickets: 25, available_blind_boxes: 0 })
+    }
+    if (path.endsWith("/lottery/draw") && init.method === "POST") {
+      draws++
+      return ok({ prize_kind: "balance", prize_amount: 5, available_tickets: 25 - draws, available_blind_boxes: 0 })
+    }
+    throw new Error(`unexpected ${init.method ?? "GET"} ${path}`)
+  }
+  const res = await plugin.auth.checkin(async () => account("cap-20"))
+  expect(res.outcome).toBe("claimed")
+  expect(draws).toBe(20)
+  expect(res.message).toContain("签到后清票：抽奖 20 次，盲盒 0 个")
+}))
+
+test("checkin drains blind boxes and tickets on done outcome and reuses renewed token", () => fixture(async ({ input }) => {
+  const plugin = await XingchiPlugin(input, {})
+  let boxesLeft = 1
+  let ticketsLeft = 1
+  const seenAuth = []
+  globalThis.fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname
+    if (path.endsWith("/auth/refresh")) {
+      return ok({ access_token: "fresh-panel-token", refresh_token: "fresh-refresh", expires_in: 3600 })
+    }
+    const authHeader = new Headers(init.headers).get("authorization")
+    seenAuth.push(`${path}:${authHeader}`)
+    if (authHeader !== "Bearer fresh-panel-token") {
+      return Response.json({ code: 401, message: "expired" }, { status: 401 })
+    }
+    if (path.endsWith("/user/checkin")) {
+      return ok({ enabled: true, claimed_today: true, total_count: 5 })
+    }
+    if (path.endsWith("/lottery/blind-box/open")) {
+      boxesLeft = 0
+      return ok({ prize_kind: "dedicated", prize_amount: 20, available: 0 })
+    }
+    if (path.endsWith("/lottery/blind-box")) {
+      return ok({ enabled: true, available: boxesLeft })
+    }
+    if (path.endsWith("/lottery/draw")) {
+      ticketsLeft = 0
+      return ok({ prize_kind: "balance", prize_amount: 10, available_tickets: 0, available_blind_boxes: 0 })
+    }
+    if (path.endsWith("/lottery")) {
+      return ok({ enabled: true, available_tickets: ticketsLeft, available_blind_boxes: boxesLeft })
+    }
+    throw new Error(`unexpected ${path}`)
+  }
+  const res = await plugin.auth.checkin(async () => ({
+    type: "api",
+    key: "offline-renew",
+    accountId: "renewed-user",
+    metadata: { panelToken: "stale-token", refreshToken: "valid-refresh" },
+  }))
+  expect(res.outcome).toBe("done")
+  expect(res.message).toBe("今天已经领取过每日额度 · 签到后清票：抽奖 1 次，盲盒 1 个")
+  expect(seenAuth.filter(entry => entry.includes("/lottery")).every(entry => entry.endsWith("Bearer fresh-panel-token"))).toBe(true)
+}))
+
+test("disabling lottery or checking in on non-xingchi sites does not touch /lottery", () => fixture(async ({ input }) => {
+  const xingchiNoLottery = await XingchiPlugin(input, { sites: { xingchi: { lottery: false } } })
+  const openminds = await OpenMindsPlugin(input, {})
+  const paths = []
+  globalThis.fetch = async (url, init = {}) => {
+    const path = new URL(url).pathname
+    paths.push(`${init.method ?? "GET"} ${path}`)
+    if (path.endsWith("/user/checkin")) return ok({ enabled: true, claimed_today: true, total_count: 2 })
+    if (path.endsWith("/claim/api/status")) return Response.json({ enabled: true, claimed_today: true, claimed_amount: 5 })
+    throw new Error(`unexpected ${path}`)
+  }
+  expect((await xingchiNoLottery.auth.checkin(async () => account("no-lot"))).outcome).toBe("done")
+  expect((await openminds.auth.checkin(async () => account("om-user"))).outcome).toBe("done")
+  expect(paths.some(p => p.includes("/lottery"))).toBe(false)
 }))

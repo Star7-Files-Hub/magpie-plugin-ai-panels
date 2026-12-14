@@ -234,7 +234,8 @@ for (const [id, factory] of Object.entries(allFactories)) {
         input.magpie.option = () => false
         expect((await reloaded.auth.checkin(async () => authOf(id))).outcome).toBe("done")
         expect(await readFile(file, "utf8")).toBe(restored)
-        expect(calls.map(call => call.method)).toEqual(["GET", "GET"])
+        expect(calls.filter(call => call.url.pathname !== "/api/v1/lottery").map(call => call.method)).toEqual(["GET", "GET"])
+        expect(calls.filter(call => call.url.pathname === "/api/v1/lottery")).toHaveLength(id === "xingchi" ? 2 : 0)
       })
     } finally {
       if (dirname(resolve(directory)) !== resolve(tmpdir()) || !directory.startsWith(join(tmpdir(), "panel-checkin-"))) throw Error("Unexpected test directory")
@@ -268,6 +269,7 @@ for (const [id, factory] of Object.entries(checkinFactories)) {
       expect(result.credit).toBe(30)
       expect(calls.map(c => `${c.method} ${c.url.pathname}`)).toEqual([
         `GET ${CHECKIN_PATHS[id].status}`, `POST ${CHECKIN_PATHS[id].claim}`,
+        ...(id === "xingchi" ? ["GET /api/v1/lottery"] : []),
       ])
       if (id === "xingchi" || id === "omniai") expect(result.until).toBe(until)
       else expect(result.until).toBeUndefined()
@@ -283,7 +285,8 @@ for (const [id, factory] of Object.entries(checkinFactories)) {
       expect((await hooks.auth.checkin(async () => authOf(id))).outcome).toBe("inactive")
       expect(calls.every(call => call.method === "GET")).toBe(true)
       expect((await hooks.auth.checkin(async () => ({ type: "api", key: "fixture-key" }))).outcome).toBe("ineligible")
-      expect(calls).toHaveLength(2)
+      expect(calls.filter(call => call.url.pathname !== "/api/v1/lottery")).toHaveLength(2)
+      expect(calls.filter(call => call.url.pathname === "/api/v1/lottery")).toHaveLength(id === "xingchi" ? 1 : 0)
     })
   })
 

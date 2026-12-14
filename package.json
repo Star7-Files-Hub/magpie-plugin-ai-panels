@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-ai-panels",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "description": "Magpie 多站点 AI 面板，支持星驰、OpenMinds、OmniAI、轻享、雍和与 NineK 的原生每日签到和按模型、API、密钥设置请求头",
   "type": "module",
   "main": "./index.mjs",

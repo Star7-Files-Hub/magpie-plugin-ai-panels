@@ -551,7 +551,7 @@ test("tickLottery：已确认有剩余票时用 3 分钟短间隔清空，不卡
   }
 })
 
-test("checkin 不再抽奖（抽奖改由 usage 钩子驱动）", async () => {
+test("签到成功后清理抽奖待办；无票时不发送动作", async () => {
   const original = globalThis.fetch
   try {
     const paths = []
@@ -563,6 +563,9 @@ test("checkin 不再抽奖（抽奖改由 usage 钩子驱动）", async () => {
       if (path === "/user/checkin" && method === "POST") {
         return Response.json({ code: 0, data: { amount: 300, status: { total_count: 4 } } })
       }
+      if (path === "/lottery" && method === "GET") {
+        return Response.json({ code: 0, data: { enabled: true, available_tickets: 0, available_blind_boxes: 0 } })
+      }
       return Response.json({ code: 1, message: "unexpected " + path }, { status: 400 })
     })
     const plugin = await XingchiPlugin({ client: {} }, {})
@@ -570,7 +573,8 @@ test("checkin 不再抽奖（抽奖改由 usage 钩子驱动）", async () => {
     const res = await plugin.auth.checkin(async () => auth)
     expect(res.outcome).toBe("claimed")
     expect(res.message).not.toContain("转盘")
-    expect(paths.some((p) => p.includes("/lottery"))).toBe(false)
+    expect(paths).toContain("GET /lottery")
+    expect(paths.some((p) => p.includes("/lottery/draw") || p.includes("/blind-box/open"))).toBe(false)
   } finally {
     globalThis.fetch = original
   }

@@ -1210,6 +1210,28 @@ async function stepLottery(panelBase, token, ua, signal = AbortSignal.timeout(30
   return out
 }
 
+// 签到后清票：重复调用 stepLottery，把已确认存在的票和盲盒清掉。
+// 上限 20 次，和 checkin 脚本的 lottery() 保持一致；失败不抛，返回 null 不打断签到。
+async function drainLottery(panelBase, token, ua, signal = AbortSignal.timeout(8000)) {
+  let draws = 0
+  let boxes = 0
+  for (let i = 0; i < 20; i++) {
+    let step
+    try {
+      step = await stepLottery(panelBase, token, ua, signal)
+    } catch {
+      break
+    }
+    if (!step?.statusKnown || step.errors?.length) break
+    if (step.action === "box") boxes++
+    else if (step.action === "draw") draws++
+    else break
+    if ((Number(step.ticketsLeft) || 0) <= 0 && (Number(step.boxesLeft) || 0) <= 0) break
+  }
+  if (!draws && !boxes) return null
+  return { draws, boxes, message: `签到后清票：抽奖 ${draws} 次，盲盒 ${boxes} 个` }
+}
+
 // 把单步结果拼成一句中文，没有动作时返回空串。
 function lotteryMessage(r) {
   if (!r || r.enabled === false) return ""
@@ -1274,20 +1296,20 @@ function lotteryWindow(data) {
 // 留一轮确认（每轮间隔 2 小时），之后才推进 spent 不再追。
 //
 // 返回要挂到用量卡片的窗口，或 null。
-async function tickLottery(input, auth, panelBase, ua, spent, signal = AbortSignal.timeout(3000)) {
+async function tickLottery(input, auth, panelBase, ua, spent, signal = AbortSignal.timeout(3000), provider = PROVIDER) {
   if (!panelTokenOf(auth)) return null
   const store = await readLotteryGate(input?.directory ?? input?.worktree ?? "")
   const key = emailOf(auth) || apiKeyOf(auth) || "default"
   // 锁住检查、动作和落盘的完整过程，不能只串行化最后的写文件。
   const previous = store.accounts.get(key) ?? Promise.resolve()
-  const current = previous.catch(() => {}).then(() => runLotteryTick(store, key, input, auth, panelBase, ua, spent, signal))
+  const current = previous.catch(() => {}).then(() => runLotteryTick(store, key, input, auth, panelBase, ua, spent, signal, provider))
   store.accounts.set(key, current)
   try { return await current } finally {
     if (store.accounts.get(key) === current) store.accounts.delete(key)
   }
 }
 
-async function runLotteryTick(store, key, input, auth, panelBase, ua, spent, signal) {
+async function runLotteryTick(store, key, input, auth, panelBase, ua, spent, signal, provider = PROVIDER) {
   let token = String(panelTokenOf(auth) ?? "").trim()
   if (!token) return null
 
@@ -1342,7 +1364,7 @@ async function runLotteryTick(store, key, input, auth, panelBase, ua, spent, sig
   if (step.status === 401 && !step.action && !signal.aborted) {
     const renewed = await refreshPanelSession(panelBase, refreshTokenOf(auth), ua, signal)
     if (renewed && !renewed.dead) {
-      await persistPanelSession(input, auth, renewed)
+      await persistPanelSession(input, auth, renewed, provider)
       token = renewed.accessToken
       try {
         step = await stepLottery(panelBase, token, ua, signal)
@@ -1468,6 +1490,7 @@ export const _internal = {
   mapWithLimit,
   classifyCheckin,
   stepLottery,
+  drainLottery,
   lotteryMessage,
   tickLottery,
   readLotteryWindow,
@@ -1580,15 +1603,22 @@ async function createSitePlugin(input, options, preset) {
       if (site.panelKind === "ninek") {
         return performNinekCheckin({ site, token, ua })
       }
-      return performCheckin({
+      let activeToken = token
+      const result = await performCheckin({
         site, token, ua,
         refresh: async () => {
           const renewed = await refreshPanelSession(panelBase, refreshTokenOf(auth), ua)
           if (!renewed) return ""
           await persistPanelSession(input, auth, renewed, PROVIDER)
+          activeToken = renewed.accessToken
           return renewed.accessToken
         },
       })
+      if (site.lottery && (result.outcome === "claimed" || result.outcome === "done")) {
+        const lottery = await drainLottery(panelBase, activeToken, ua).catch(() => null)
+        if (lottery?.message) result.message = `${result.message} · ${lottery.message}`
+      }
+      return result
     })
   }
 
@@ -1907,7 +1937,7 @@ async function createSitePlugin(input, options, preset) {
 
           // 新消费或已知待办驱动单次抽奖；失败保留已经读到的额度。
           try {
-            const lotWin = site.lottery ? await tickLottery(input, panel.auth, panelBase, ua, spent, panelSignal) : null
+            const lotWin = site.lottery ? await tickLottery(input, panel.auth, panelBase, ua, spent, panelSignal, PROVIDER) : null
             if (lotWin) windows.push(lotWin)
           } catch {
             // 忽略

@@ -72,6 +72,9 @@ for (const [id, factory] of Object.entries(factories)) {
     let claimed = false
     await withFetch(async call => {
       expect(call.headers.get("authorization")).toBe("Bearer session-manual")
+      if (id === "xingchi" && call.url.pathname === "/api/v1/lottery") {
+        return Response.json({ code: 0, data: { enabled: true, available_tickets: 0, available_blind_boxes: 0 } })
+      }
       if (call.method === "POST") {
         expect(call.url.pathname).toBe(CHECKIN_PATHS[id].claim)
         claimed = true
@@ -86,7 +89,8 @@ for (const [id, factory] of Object.entries(factories)) {
         hooks.auth.checkin(async () => auth),
       ])
       expect(results.map(result => result.outcome)).toEqual(["claimed", "done"])
-      expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+      expect(calls.filter(call => call.url.pathname !== "/api/v1/lottery").map(call => call.method)).toEqual(["GET", "POST", "GET"])
+      expect(calls.filter(call => call.url.pathname === "/api/v1/lottery")).toHaveLength(id === "xingchi" ? 2 : 0)
       expect(auth).toEqual(authOf(id, "manual"))
     })
   })
