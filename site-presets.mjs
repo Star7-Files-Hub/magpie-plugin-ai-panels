@@ -1,11 +1,12 @@
 import { SITE_ICONS } from "./site-icons.mjs"
+import { SITE_URLS } from "./site-urls.mjs"
 import { normalizeApiKeyHeaders } from "./request-headers.mjs"
 
 export const SITE_PRESETS = Object.freeze({
   xingchi: Object.freeze({
     id: "xingchi", name: "星驰 Xingchi", label: "Xingchi",
     icon: SITE_ICONS.xingchi,
-    baseUrl: "https://api.xingchiapi.com/v1",
+    baseUrl: SITE_URLS.xingchi,
     panelBaseUrl: "https://api.xingchiapi.com",
     loginUrl: "https://xingchiapi.com/login",
     checkin: "xingchi", lottery: true, gatewayCompatibility: true,
@@ -13,7 +14,7 @@ export const SITE_PRESETS = Object.freeze({
   openminds: Object.freeze({
     id: "openminds", name: "OpenMinds", label: "OpenMinds",
     icon: SITE_ICONS.openminds,
-    baseUrl: "https://openminds.one/v1",
+    baseUrl: SITE_URLS.openminds,
     panelBaseUrl: "https://openminds.one",
     loginUrl: "https://openminds.one/login",
     checkin: "openminds", lottery: false, gatewayCompatibility: false,
@@ -21,7 +22,7 @@ export const SITE_PRESETS = Object.freeze({
   omniai: Object.freeze({
     id: "omniai", name: "OmniAI", label: "OmniAI",
     icon: SITE_ICONS.omniai,
-    baseUrl: "https://sub.omniai.cc/v1",
+    baseUrl: SITE_URLS.omniai,
     panelBaseUrl: "https://sub.omniai.cc",
     loginUrl: "https://sub.omniai.cc/login",
     checkin: "omniai", lottery: false, gatewayCompatibility: false,
@@ -29,7 +30,7 @@ export const SITE_PRESETS = Object.freeze({
   qingxiang: Object.freeze({
     id: "qingxiang", name: "轻享 AI", label: "轻享 AI",
     icon: SITE_ICONS.qingxiang,
-    baseUrl: "https://gogo.aiqingxiang.xyz/v1",
+    baseUrl: SITE_URLS.qingxiang,
     panelBaseUrl: "https://gogo.aiqingxiang.xyz",
     loginUrl: "https://gogo.aiqingxiang.xyz/login",
     checkin: "qingxiang", lottery: false, gatewayCompatibility: false,
@@ -37,7 +38,7 @@ export const SITE_PRESETS = Object.freeze({
   yonghe: Object.freeze({
     id: "yonghe", name: "雍和 AI", label: "雍和 AI",
     icon: SITE_ICONS.yonghe,
-    baseUrl: "https://a.12300.top/v1",
+    baseUrl: SITE_URLS.yonghe,
     panelBaseUrl: "https://a.12300.top",
     loginUrl: "https://a.12300.top/login",
     checkin: "yonghe", lottery: false, gatewayCompatibility: false,
@@ -45,10 +46,19 @@ export const SITE_PRESETS = Object.freeze({
   ninek: Object.freeze({
     id: "ninek", name: "NineK", label: "NineK",
     icon: SITE_ICONS.ninek,
-    baseUrl: "https://ninek.eu.cc/api/v1",
+    baseUrl: SITE_URLS.ninek,
     panelBaseUrl: "https://ninek.eu.cc",
     loginUrl: "https://ninek.eu.cc/login",
     panelKind: "ninek", checkin: "ninek", lottery: false, gatewayCompatibility: false,
+  }),
+  freegg: Object.freeze({
+    id: "freegg", name: "FreeGG", label: "FreeGG",
+    icon: SITE_ICONS.freegg,
+    baseUrl: SITE_URLS.freegg,
+    panelBaseUrl: "https://freegg.app",
+    loginUrl: "https://freegg.app/login",
+    panelKind: "newapi", checkin: false, lottery: false, gatewayCompatibility: false,
+    contextLimit: 180000,
   }),
 })
 

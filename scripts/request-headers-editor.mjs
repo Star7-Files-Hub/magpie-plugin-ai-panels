@@ -7,6 +7,8 @@ import { basename, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { normalizeApiKeyHeaders, normalizeModelApiHeaders } from "../request-headers.mjs"
+import { targetChoices } from "../ui/target-choices.mjs"
+import { createTargetPicker } from "../ui/target-picker.mjs"
 import { identifyPluginSpec, isPluginEntryEnabled, PLUGIN_PACKAGE_NAME } from "./plugin-identity.mjs"
 
 export { PLUGIN_PACKAGE_NAME }
@@ -127,7 +129,7 @@ function htmlPage() {
     :root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#172033;background:#f4f6fa;font-synthesis:none}
     body{max-width:980px;margin:30px auto;padding:0 18px}h1{font-size:25px;margin:0 0 8px}.hint{color:#526075;line-height:1.65;margin:0 0 20px}
     .card{background:#fff;border:1px solid #dce2ec;border-radius:12px;padding:18px;margin:14px 0;box-shadow:0 2px 10px #1828460b}
-    .grid{display:grid;grid-template-columns:150px minmax(0,1fr) 150px;gap:10px;align-items:end}.field{display:flex;flex-direction:column;gap:6px}label{font-size:13px;color:#45536a}
+    .grid{display:grid;grid-template-columns:150px minmax(0,1fr) 150px;gap:10px;align-items:start}.field{display:flex;flex-direction:column;gap:6px;min-width:0}label{font-size:13px;color:#45536a}
     input,select{font:inherit;border:1px solid #bcc7d8;border-radius:7px;padding:9px 10px;min-width:0;background:white}button{font:inherit;border:0;border-radius:7px;padding:9px 13px;background:#315de8;color:white;cursor:pointer}button.secondary{background:#e8edf5;color:#20304b}button.danger{background:#a92c3a}button:disabled{opacity:.55;cursor:wait}
     .headers{display:grid;grid-template-columns:minmax(160px,1fr) minmax(180px,2fr) auto;gap:8px;margin:12px 0}.rule{border-top:1px solid #e7ebf1;padding:14px 0}.rule:first-child{border-top:0}.rule-title{font-weight:650;margin-bottom:6px;overflow-wrap:anywhere}.rule-value{font:13px ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#36445b}.actions{display:flex;gap:8px;flex-wrap:wrap}.toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center}.status{min-height:24px;color:#37528b}.status.error{color:#ad2638}.small{font-size:12px;color:#68768b}.empty{color:#68768b;padding:12px 0}.method{display:block}.hidden{display:none!important}
     @media(max-width:700px){.grid{grid-template-columns:1fr}.headers{grid-template-columns:1fr 1fr}.headers button{grid-column:1/-1}.toolbar{align-items:flex-start;flex-direction:column}}
@@ -140,8 +142,8 @@ function htmlPage() {
   <section class="card">
     <div class="grid">
       <div class="field"><label for="kind">匹配类型</label><select id="kind"><option value="apiKeys">API 密钥</option><option value="models" selected>模型 ID</option><option value="apis">API 路径</option></select></div>
-      <div class="field"><label id="targetLabel" for="target">模型 ID</label><input id="target" placeholder="model-id" autocomplete="off" spellcheck="false"></div>
-      <div class="field method" id="methodWrap"><label for="method">HTTP 方法（可选）</label><input id="method" placeholder="POST"></div>
+      <div class="field"><label id="targetLabel" for="targetChoice">模型 ID</label><select id="targetChoice"></select><input id="target" autocomplete="off" spellcheck="false" hidden></div>
+      <div class="field" id="methodWrap"><label for="method">HTTP 方法（可选）</label><input id="method" list="methods" placeholder="全部方法"><datalist id="methods"><option>POST</option><option>GET</option><option>PUT</option><option>PATCH</option><option>DELETE</option></datalist></div>
     </div>
     <div id="headers" class="headers"></div>
     <div class="actions"><button class="secondary" id="addHeader">添加请求头</button><button id="saveRule">保存规则</button><button class="secondary hidden" id="cancelEdit">取消编辑</button></div>
@@ -155,8 +157,9 @@ function htmlPage() {
   </section>
   <script>
     const token = new URL(location.href).searchParams.get("token") || "";
-    const state = { config: { apiKeys: {}, apis: {}, models: {} }, editing: null, revision: "" };
+    const state = { config: { apiKeys: {}, apis: {}, models: {} }, choices: { models: [], apis: [] }, editing: null, revision: "" };
     const $ = id => document.getElementById(id);
+    const showTarget = (${createTargetPicker.toString()})($("targetChoice"), $("target"));
     const status = (message, error = false) => { $("status").textContent = message; $("status").classList.toggle("error", error); };
     const headersEl = $("headers");
     function addHeader(name = "", value = "") {
@@ -194,13 +197,15 @@ function htmlPage() {
       if (value.includes("?") || value.includes("#")) throw new Error("API 路径不能包含查询参数或片段。");
       return method.trim() ? method.trim().toUpperCase() + " " + value : value;
     }
-    function updateTargetFields() {
+    function updateTargetFields(target = "") {
       const kind = $("kind").value;
       $("methodWrap").classList.toggle("hidden", kind !== "apis");
       if (kind !== "apis") $("method").value = "";
-      $("target").type = kind === "apiKeys" ? "password" : "text";
+      showTarget(kind, state.choices[kind], target);
+      $("targetLabel").htmlFor = kind === "apiKeys" ? "target" : "targetChoice";
       $("targetLabel").textContent = kind === "apiKeys" ? "API 密钥（精确匹配）" : kind === "models" ? "模型 ID" : "API 路径 / 完整 URL";
       $("target").placeholder = kind === "apiKeys" ? "输入需要设置请求头的 API 密钥" : kind === "models" ? "model-id" : "/v1/responses 或完整 URL";
+      $("target").setAttribute("aria-label", kind === "apiKeys" ? "API 密钥" : "自定义" + $("targetLabel").textContent);
     }
     function maskedKey(key) {
       const chars = Array.from(key);
@@ -208,6 +213,7 @@ function htmlPage() {
       return chars.length <= 12 ? chars.slice(0, 2).join("") + "••••" + chars.slice(-2).join("") : chars.slice(0, 6).join("") + "••••••" + chars.slice(-4).join("");
     }
     function acceptResult(result) {
+      state.choices = result.choices;
       state.config = { apiKeys: result.apiKeyHeaders || {}, apis: result.modelApiHeaders?.apis || {}, models: result.modelApiHeaders?.models || {} };
       state.revision = result.revision;
     }
@@ -215,7 +221,7 @@ function htmlPage() {
       return api("/api/save?token=" + encodeURIComponent(token), { apiKeyHeaders: next.apiKeys, modelApiHeaders: { apis: next.apis, models: next.models }, revision: state.revision });
     }
     function resetForm() {
-      state.editing = null; $("kind").value = "models"; $("target").value = ""; $("method").value = "";
+      state.editing = null; $("kind").value = "models"; $("method").value = "";
       headersEl.replaceChildren(); addHeader(); $("saveRule").textContent = "保存规则"; $("cancelEdit").classList.add("hidden");
       updateTargetFields();
     }
@@ -240,13 +246,12 @@ function htmlPage() {
     function beginEdit(item) {
       state.editing = { kind: item.kind, key: item.key };
       $("kind").value = item.kind;
-      updateTargetFields();
       let target = item.key; let method = "";
       if (item.kind === "apis") {
         const separator = item.key.indexOf(' ');
         if (separator > 0) { method = item.key.slice(0, separator); target = item.key.slice(separator + 1); }
       }
-      $("target").value = target; $("method").value = method;
+      updateTargetFields(target); $("method").value = method;
       headersEl.replaceChildren(); for (const [name, value] of Object.entries(item.headers)) addHeader(name, value);
       $("saveRule").textContent = "更新规则"; $("cancelEdit").classList.remove("hidden");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -286,7 +291,7 @@ function htmlPage() {
         else status(error.message, true);
       } finally { button.disabled = false; }
     }
-    $("kind").addEventListener("change", () => { $("target").value = ""; updateTargetFields(); });
+    $("kind").addEventListener("change", () => updateTargetFields());
     $("addHeader").onclick = () => addHeader(); $("saveRule").onclick = save; $("cancelEdit").onclick = () => load();
     $("refresh").onclick = load;
     $("close").onclick = async () => { try { await api("/api/close?token=" + encodeURIComponent(token), {}); document.body.innerHTML = "<h1>设置页已关闭</h1><p>可以关闭此浏览器标签页。</p>"; } catch (error) { status(error.message, true); } };
@@ -309,7 +314,7 @@ async function writeConfig(configPath, pluginSpec, expectedRevision, requestedCo
   const modelRulesChanged = stableJson(snapshot.modelApiHeaders) !== stableJson(modelApiHeaders)
   const keyRulesChanged = stableJson(snapshot.apiKeyHeaders) !== stableJson(apiKeyHeaders)
   if (!modelRulesChanged && !keyRulesChanged) {
-    return { apiKeyHeaders, modelApiHeaders, revision: snapshot.revision, unchanged: true }
+    return { apiKeyHeaders, modelApiHeaders, choices: targetChoices(snapshot.options), revision: snapshot.revision, unchanged: true }
   }
 
   const nextDocument = snapshot.document
@@ -339,7 +344,7 @@ async function writeConfig(configPath, pluginSpec, expectedRevision, requestedCo
     throw error
   }
 
-  return { apiKeyHeaders, modelApiHeaders, revision: headersRevision(plugin.options, plugin.spec), backup: basename(backupPath) }
+  return { apiKeyHeaders, modelApiHeaders, choices: targetChoices(plugin.options), revision: headersRevision(plugin.options, plugin.spec), backup: basename(backupPath) }
 }
 
 function isLoopback(request) {
@@ -408,7 +413,7 @@ export async function createRequestHeadersEditor({
     try {
       if (url.pathname === "/api/state" && request.method === "GET") {
         const latest = await readConfigSnapshot(resolvedConfigPath, pluginSpec)
-        return responseJson(response, 200, { apiKeyHeaders: latest.apiKeyHeaders, modelApiHeaders: latest.modelApiHeaders, revision: latest.revision })
+        return responseJson(response, 200, { apiKeyHeaders: latest.apiKeyHeaders, modelApiHeaders: latest.modelApiHeaders, choices: targetChoices(latest.options), revision: latest.revision })
       }
       if (url.pathname === "/api/save" && request.method === "POST") {
         if (saveInProgress) return responseJson(response, 409, { error: "已有保存操作正在进行。" })

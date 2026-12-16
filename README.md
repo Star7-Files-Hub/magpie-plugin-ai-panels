@@ -1,13 +1,12 @@
 # 多站点 AI 面板
 
-`magpie-plugin-ai-panels` 是 Magpie / OpenCode 的多站点 AI API 面板插件。内置星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI 与 NineK 六个预设，
-各自使用独立的供应商 ID 和账号；Sub2API 站点另有分组缓存和签到适配器，NineK 使用独立的面板适配器。原有 `xingchi` 账号与顶层选项继续兼容。
+`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供七个独立的供应商预设。星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI 和 NineK 支持 Magpie 原生签到。FreeGG 使用 API key 登录，上下文窗口最多 180,000 token。原有 `xingchi` 账号与顶层选项继续兼容。
 
 仓库：[Star7-Files-Hub/magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels)。
 基于 [2228293026/magpie-plugin-xingchi](https://github.com/2228293026/magpie-plugin-xingchi) 扩展，
 采用 [MIT License](LICENSE)，保留原有版权声明。
 
-## 站点预设（0.6.10）
+## 站点预设（0.6.11）
 
 | 预设 / 供应商 ID | 网关 | 每日签到方式 |
 | --- | --- | --- |
@@ -17,8 +16,9 @@
 | `qingxiang` | `https://gogo.aiqingxiang.xyz/v1` | `GET /api/v1/check-in/status`，`POST /api/v1/check-in` |
 | `yonghe` | `https://a.12300.top/v1` | `GET /api/checkin/status`，`POST /api/checkin` |
 | `ninek` | `https://ninek.eu.cc/api/v1` | `GET/POST /api/user/check-in`，使用网站会话 JWT |
+| `freegg` | `https://freegg.app/v1` | 仅支持 API key 登录，未接入签到 |
 
-六个供应商分别绑定自己的 Logo，并随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，替换此前与星驰相同的 Sub2API 默认图标；其余图标取自对应站点的公开资源，NineK 使用站点的 `ninek-logo.png`。
+七个供应商的 Logo 随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，其余图标取自对应站点的公开资源。
 
 轻享 AI 的公开配置未填写 API Base，本预设按 Sub2API 的 `/v1` 约定提供默认值；尚未用该站 API key 验证模型请求。若你的账号显示不同地址，可在 `sites.qingxiang.baseUrl` 覆盖。
 
@@ -48,12 +48,13 @@ magpie plugin add "D:\Plugins\magpie-plugin-ai-panels"
 
 ### 添加账号
 
-安装后默认注册六个预设。已有账号可以继续使用；需要添加新账号时，选择相应供应商登录，例如：
+安装后默认注册七个预设。若升级后没有看到 FreeGG，请检查插件选项中的 `presets` 数组。手动指定过该列表时，需要把 `"freegg"` 加入列表。已有账号可以继续使用。也可在终端选择相应供应商添加账号。
 
 ```sh
 magpie plugin login qingxiang
 magpie plugin login yonghe
 magpie plugin login ninek
+magpie plugin login freegg
 ```
 
 ### 从原星驰插件迁移
@@ -61,7 +62,7 @@ magpie plugin login ninek
 1. 备份 Magpie 配置目录，记下旧插件的选项，包括已启用预设、请求头规则和各站覆盖配置。
 2. 在「插件 → 已安装」中先停用旧的 `magpie-plugin-xingchi` 条目及其本地副本，保留账号和凭据。
    确认旧条目已停用后，再选择上面的一种来源添加新版，避免两份插件同时注册同一供应商。
-3. 将需要保留的选项合并到新插件；`presets` 和 `sites` 只保留本页列出的六个站点 ID。
+3. 将需要保留的选项合并到新插件。`presets` 和 `sites` 只保留本页列出的站点 ID。
    原来的供应商 ID 保持不变，已有账号可复用，不需要为更名而删除账号或重新创建 API key。
 4. 确认新插件已启用、旧条目保持停用，按[自动签到与自定义时间](#自动签到与自定义时间)核对各站的 Magpie 原生设置。
    如旧网页登录会话已过期，再仅对对应账号重新登录。
@@ -73,13 +74,21 @@ magpie plugin login ninek
 星驰、OpenMinds、OmniAI、轻享 AI 与雍和 AI 使用浏览器登录、API key 或网页令牌登录。
 NineK 选择「GitHub / 浏览器登录」后，在 [NineK 登录页](https://ninek.eu.cc/login) 正常完成 GitHub 登录；插件只读取返回 NineK 站点后的会话。也可以选择「网页令牌」，填写 NineK 本地存储中的 `imageCreater_token`，并可选填现有模型 API key。网站 JWT 与模型 API key 分开保存：JWT 用于账号、余额和签到，API key 用于模型网关。未手动指定 key 时，插件优先复用可用的 `magpie` key，其次复用其他可用 key；仅在列表完整且没有可用 key 时，才在可用分组下创建 `magpie`。网站 JWT 过期后需要重新登录，不自动操作 GitHub，也不套用 Sub2API 的刷新令牌流程。
 
-模型分别以各自的供应商 ID 显示。六站签到都需要面板网页会话，单独的模型 API key 不包含签到令牌。
+模型分别以各自的供应商 ID 显示。支持签到的六个站点都需要面板网页会话，单独的模型 API key 不包含签到令牌。
+
+### FreeGG 登录与上下文窗口
+
+在 Magpie 中选择「FreeGG API key」，填入 [FreeGG](https://freegg.app/) 的模型密钥。插件通过 `GET /v1/models` 读取这把密钥可用的模型，通过 `GET /api/usage/token/` 查看额度。此预设不提供网页登录或签到开关。
+
+仅 FreeGG 使用 **180,000 token** 的窗口上限。插件向 Magpie 提供模型配置和刷新模型列表时都会保留较小的有效窗口。例如，原为 1,050,000 的模型按 180,000 提供，原为 128,000 的仍为 128,000。插件不会截断请求正文。在 Magpie 中为单个模型或客户端（agent）手动设置的窗口可以覆盖插件值，请检查已有设置是否超过上限。
+
+### 选择站点与覆盖地址
 
 只启用部分站点时，在插件选项里设置 `presets`，例如：
 
 ```json
 {
-  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek"],
+  "presets": ["xingchi", "freegg"],
   "sites": {},
   "historyPacking": true,
   "codexAutoHandoff": false,
@@ -94,7 +103,7 @@ NineK 选择「GitHub / 浏览器登录」后，在 [NineK 登录页](https://ni
 
 ```json
 {
-  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek"],
+  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg"],
   "sites": {
     "openminds": {
       "baseUrl": "https://openminds.one/v1",
@@ -118,7 +127,7 @@ NineK 选择「GitHub / 浏览器登录」后，在 [NineK 登录页](https://ni
 
 ## 自动签到与自定义时间
 
-六个站点都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
+除 FreeGG 外，其余六站都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
 
 Magpie 负责显示开关、保存账号选择和安排签到时间。插件提供 `auth.checkin`，供 Magpie 按账号调用。如果整个签到区都没显示，先确认该站已有登录记录，且 Magpie 内置的「预热与签到」已启用。
 
@@ -155,21 +164,29 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 | `gatewayCompatibility` | 星驰的协议字段与客户端兼容处理，星驰默认 `true`，其余默认 `false` |
 | `historyPacking` | 动态历史合并，默认跟随 `gatewayCompatibility` |
 | `probeTools` | 是否发送工具能力探测请求，星驰默认 `true`，其余默认 `false` |
-| `lottery` | 星驰是否自动抽奖；OpenMinds、OmniAI 始终不跑星驰抽奖 |
+| `lottery` | 星驰自动抽奖与开盲盒，默认 `true`。仅星驰生效 |
 
 旧的顶层 `baseUrl`、`userAgent`、`historyPacking` 等站点选项只作用于星驰；
-同名 `sites.xingchi` 配置优先。顶层 `apiKeyHeaders` 和 `modelApiHeaders` 则供全部六个预设使用，
+同名 `sites.xingchi` 配置优先。顶层 `apiKeyHeaders` 和 `modelApiHeaders` 则供全部七个预设使用，
 分别按实际 API key、模型 ID 或 API 路径选择。Codex 自动续接仍是原有星驰功能，使用顶层开关。
 
 ## 按模型或 API 设置请求头
 
-在任一插件供应商的编辑页打开「请求头」面板，选择 API 密钥、模型 ID 或 API 路径作为匹配目标。密钥会被遮盖，切换匹配类型会清空原目标。
+在供应商编辑页打开「请求头」面板，选择「匹配对象」。切换类型会清空原目标。
+
+| 匹配对象 | 如何选择 |
+| --- | --- |
+| 模型 ID | 下拉选择本站近 30 天使用过的模型、已配置的模型或内置模型。候选项并非当前密钥的完整可用模型清单。 |
+| API 路径 | 从「通用路径」选择路径，或从站点分组选择完整 URL，仅对该站生效。可另选 HTTP 方法。 |
+| API 密钥 | 填入实际使用的密钥，输入内容会被遮盖。 |
+
+模型或路径不在列表中时，选「自定义…」即可补充。Magpie 无法提供近期用量时，仍可选择已配置的模型和内置模型。
 
 请求头面板沿用 [Magpie](https://github.com/yetone/magpie) 原生请求头的布局和配色。点「+ 添加请求头」逐行填写名称和值，用「×」移除一行。点「{ }」展开多行编辑器，JSON 对象和数组在折叠或保存时会压缩为单行。
 
 「预设」提供 Codex CLI、Gemini CLI、OpenCode、Kilo Code、Cline、Roo Code 和 Cherry Studio 七组请求头，只补充缺少的字段或空值，保留已填写的值。选中预设不会立即写入配置。填写一条规则后点「保存」即可写入；多条规则可先点「暂存并继续添加」，最后统一保存。
 
-`models` 按完整模型 ID 匹配，`apis` 按请求路径匹配，可加 HTTP 方法。规则由六站共享，使用完整 URL 可以将路径规则限定到一个站点。
+`models` 按完整模型 ID 匹配，`apis` 按请求路径匹配，可加 HTTP 方法。全局规则由七站共享，使用完整 URL 可以将路径规则限定到一个站点。
 
 ```json
 {
@@ -187,7 +204,7 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 ```
 
 HTTP 方法可以省略，例如 `"/v1/messages"`。路径、方法和模型 ID 都是精确匹配；查询参数不参与匹配。模型规则优先于 API 路径规则，因此当两者设置同名请求头时使用模型规则的值。使用带主机的完整 URL 时，只会匹配该站点的同 origin 请求。每个值必须是字符串；`Host`、`Content-Length` 等传输层请求头不允许设置。
-NineK 的网关带有 `/api` 前缀，API 路径规则应填写实际路径，例如 `POST /api/v1/responses`。
+NineK 的网关带有 `/api` 前缀。添加 Responses 规则时，可选择 `/api/v1/responses` 和 `POST`。
 
 规则修改保存在插件配置里，作用于现有账号，不用重新登录；在 Magpie 重新载入插件配置后生效。
 保存会重载共享插件宿主，其他正在使用该宿主的供应商请求也可能短暂中断；请在没有进行模型请求时保存。内嵌面板不会主动重启 Magpie。
@@ -204,7 +221,7 @@ Windows 也可以双击插件目录中的 `scripts/open-request-headers.cmd`，�
 使用命令行时增加 `--open` 也能自动打开页面。
 
 编辑器启动一个仅监听本机 `127.0.0.1` 的临时网页，并在终端输出带会话令牌的地址。
-打开后选择“模型 ID”“API 密钥”或“API 路径”，填写匹配值和请求头，点击“保存规则”。
+本地编辑器也可下拉选择模型 ID 或 API 路径，支持「自定义…」。模型候选来自已配置的规则和内置模型，不读取 Magpie 近期用量。选择目标或输入 API 密钥后，填写请求头并点击「保存规则」。
 已有规则提供“编辑”和“删除”按钮，修改已登录账号的 API key 请求头不需要重新登录；密钥在列表中遮盖显示。
 结束时点“关闭设置页”或等待 15 分钟空闲超时。若 Magpie 使用自定义配置目录，
 把 `--config` 后的路径改为其中的 `plugins.json`。
@@ -229,7 +246,7 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 网页登录和签到请求使用网页令牌，不携带这些 API key 请求头。
 
 浏览器登录得到的 key、已有账号或其他分组 key，可以在上述本地编辑器选择“API 密钥”直接新增或修改。
-也可以在插件选项顶层指定，规则对六个预设都有效，只匹配实际使用的 key：
+也可以在插件选项顶层指定，规则对七个预设都有效，只匹配实际使用的 key。
 
 ```json
 {
@@ -290,12 +307,15 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 - NineK 使用独立面板和 `/api/v1` 模型网关，`panelKind: "ninek"` 分别处理网站 JWT 与模型 API key。
   签到调用 `GET/POST /api/user/check-in`，读取 `enabled`、`checkedIn`、`rewardAmount`、`minAmount` 与 `maxAmount`；
   JWT 过期后要求重新登录。它不使用 Sub2API 分组缓存或 refresh 接口，也不会自动登录 GitHub。
-- 新站点的网关用量接口不可用时，有网页会话的账号回退读取面板余额和签到状态。
+- FreeGG 按密钥查询模型和用量。若站点提供账户余额，优先显示账户余额。不限额密钥没有账户余额信息时只显示已用额度。用量查询失败时直接显示错误。
+- OpenMinds、OmniAI、轻享 AI 与雍和 AI 的网关用量接口不可用时，有网页会话的账号回退读取面板余额和签到状态。
   没有网页会话时显示用量接口错误，不影响模型请求。
 - OpenMinds 和 OmniAI 默认保留调用方的 Responses / Messages 字段及 Claude system，
   模型列表使用站点实际返回值，不显示星驰静态兜底目录。
 
 公开页面与脚本核对记录见 [站点接口核对](docs/site-compatibility.md)。
+
+0.6.11 的 24 个测试文件共 479 项离线测试全部通过，覆盖 FreeGG 模型窗口、协议选择、用量查询及请求头下拉候选。模拟接口不能验证真实密钥的模型权限或可用额度。
 
 0.6.10 通过 22 个文件中的 463 项离线测试，合入星驰签到后自动清票与开盲盒（`drainLottery`）及用量驱动单步抽奖（`tickLottery`）。此前 0.6.9 已在隔离的 Magpie 插件宿主和模拟站点验证六站的签到与旧设置迁移，并用 Magpie 原生界面代码验证站点开关、账号选择和独立时间。未连接主网关，也未用真实账号验证定时触发和领取。
 

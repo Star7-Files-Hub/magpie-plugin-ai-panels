@@ -9,6 +9,7 @@ const providers = {
   qingxiang: plugins.QingxiangPlugin,
   yonghe: plugins.YonghePlugin,
   ninek: plugins.NineKPlugin,
+  freegg: plugins.FreeGGPlugin,
 }
 
 async function mockFetch(handler, run) {
@@ -269,14 +270,14 @@ test("绝对 URL API 规则在不同 origin 间只应用于配置的主机", asy
   })
 })
 
-test("六个 provider 的 API key 登录都提供规则输入并保存，非法配置先失败", async () => {
+test("七个 provider 的 API key 登录都提供规则输入并保存，非法配置先失败", async () => {
   const serialized = JSON.stringify({
     apis: { "POST /v1/responses": { "X-Route": "per-model-api" } },
     models: { "fixture-model": { "X-Model": "per-model" } },
   })
   for (const [id, factory] of Object.entries(providers)) {
     const hooks = await factory({}, {})
-    const method = hooks.auth.methods[1]
+    const method = hooks.auth.methods.find(item => item.prompts?.[0]?.key === "apiKey")
     expect(method.prompts.some(prompt => prompt.key === "modelApiHeaders")).toBe(true)
     const saved = method.authorize({ apiKey: `fixture-${id}-key`, modelApiHeaders: serialized })
     expect(saved.type).toBe("success")

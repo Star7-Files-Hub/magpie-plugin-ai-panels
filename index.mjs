@@ -34,11 +34,13 @@ import { openBrowserSession } from "./browser.mjs"
 import { countResponsesModelTurns, packResponsesHistory } from "./history.mjs"
 import { createTurnLimitCache, isTurnLimit, parseTurnFeedback, turnLimitScope } from "./turn-limits.mjs"
 import { inspectStreamTurnLimit } from "./stream-limits.mjs"
+import { MODELS, CLAUDE_OPUS_MODELS } from "./model-catalog.mjs"
 import { SITE_PRESETS, resolveSitePreset } from "./site-presets.mjs"
 import { checkinRequest, checkinWindow, performCheckin } from "./site-checkin.mjs"
 import { legacyAccountOptOut, restoreAccountCheckin, restoreCheckinAction, withAccountCheckin } from "./account-checkin.mjs"
 import { legacyCheckinOptions, readCheckinSchedule } from "./checkin-schedule.mjs"
 import { resolveNinekApiKey, ninekUsage, performNinekCheckin } from "./ninek.mjs"
+import { freeggUsage, freeggLimits, capFreeggModels, setFreeggProtocols } from "./freegg.mjs"
 import {
   applyRequestHeaders,
   normalizeApiKeyHeaders,
@@ -50,7 +52,7 @@ import {
 } from "./request-headers.mjs"
 
 const PROVIDER = "xingchi"
-const BASE_URL = "https://api.xingchiapi.com/v1"
+const BASE_URL = SITE_PRESETS.xingchi.baseUrl
 
 // 网关放行的客户端 token（UA 的 "<token>/" 位置，实测）。
 const ALLOWED_UA_TOKENS = new Set([
@@ -89,40 +91,6 @@ const UA_PRESETS = {
 
 const DEFAULT_UA_KEY = "opencode"
 const DEFAULT_UA = UA_PRESETS[DEFAULT_UA_KEY]
-
-// 文本模型的静态兜底清单（网关另有 gpt-image-* 图片模型，其生图接口对本账号未开通，故不暴露）。
-// context/output 取上游模型目录（https://models.dev/api.json，2026-11-20）中的总上下文/输出值。
-// GPT-6.1 Sol 按用户指定使用模型 API 规格 1050000/128000；星驰该 Key 的 Codex 清单
-// 单独报告默认 500000、最大 872000。gpt-6 是 gpt-6-astra 的别名；codex-auto-review
-// 没有目录记录，保留 128000/32768 通用兜底。
-//
-// 这份清单只是兜底：登录后 provider.models 钩子会拉网关的实时清单，并逐个实测
-// 模型能不能带工具调用（见 probeToolSupport）。网关按模型分上游账号池，池子会变
-// （同一个模型昨天不支持工具、今天支持），所以能力不能写死在清单里。
-const MODELS = {
-  "gpt-5.6": { name: "GPT-5.6", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-5.6-sol": { name: "GPT-5.6 Sol", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-5.6-terra": { name: "GPT-5.6 Terra", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-5.6-luna": { name: "GPT-5.6 Luna", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-6": { name: "GPT-6", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-6-sol": { name: "GPT-6 Sol", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-6-luna": { name: "GPT-6 Luna", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-6-astra": { name: "GPT-6 Astra", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-6.1-sol": { name: "GPT-6.1 Sol", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-6.1-terra": { name: "GPT-6.1 Terra", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-5.5": { name: "GPT-5.5", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-5.4": { name: "GPT-5.4", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-5.4-mini": { name: "GPT-5.4 Mini", context: 400000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-5.3-codex-spark": { name: "GPT-5.3 Codex Spark", context: 128000, output: 32000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "gpt-5.2": { name: "GPT-5.2", context: 400000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "codex-auto-review": { name: "Codex Auto Review", context: 128000, output: 32768, efforts: ["low", "medium", "high", "xhigh", "max"] },
-}
-
-const CLAUDE_OPUS_MODELS = {
-  "claude-opus-4-8": { name: "Claude Opus 4.8", context: 1000000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "claude-opus-5": { name: "Claude Opus 5", context: 1000000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-  "claude-opus-5-5": { name: "Claude Opus 5.5", context: 1000000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
-}
 
 function liveModelLimit(id) {
   const spec = CLAUDE_OPUS_MODELS[id]
@@ -1521,6 +1489,7 @@ async function createSitePlugin(input, options, preset) {
   if (!site.enabled) return {}
   options = site.settings
   const PROVIDER = site.id
+  const isFreegg = site.id === "freegg"
   // magpie 的配置目录：分组缓存放在那里，插件目录不能放（见 GROUPS_FILE 那段）。
   const magpieDir = String(input?.directory ?? input?.worktree ?? "").trim()
   const baseUrl = site.baseUrl
@@ -1632,6 +1601,7 @@ async function createSitePlugin(input, options, preset) {
         models: site.id === "xingchi"
           ? Object.fromEntries(Object.entries(MODELS).map(([id, spec]) => [id, modelEntry(spec, id)])) : {},
       }
+      if (isFreegg) capFreeggModels(cfg.provider[PROVIDER].models, site.contextLimit)
     },
 
     auth: {
@@ -1639,13 +1609,13 @@ async function createSitePlugin(input, options, preset) {
       icon: site.icon,
       options: checkinOptions,
       methods: [
-        {
+        ...(isFreegg ? [] : [{
           // 点一下就能登录：起一个浏览器窗口让用户正常登录，
           // 插件用 CDP 把面板的会话令牌取回来。
           type: "oauth",
           label: `${site.label} ${site.panelKind === "ninek" ? "GitHub / 浏览器登录" : "浏览器登录"}（可自动签到）`,
           authorize: () => browserAuthorize({ panelBase, userAgent, site }),
-        },
+        }]),
         {
           type: "api",
           label: `${site.label} API key`,
@@ -1687,7 +1657,7 @@ async function createSitePlugin(input, options, preset) {
             }
           },
         },
-        {
+        ...(isFreegg ? [] : [{
           // 网页令牌方式：签到需要面板的 JWT，API key 干不了这事。
           // 面板登录被 Turnstile 守着，只能让用户从浏览器里复制令牌。
           type: "api",
@@ -1827,7 +1797,7 @@ async function createSitePlugin(input, options, preset) {
               },
             }
           },
-        },
+        }]),
       ],
       // 网关额度。
       //
@@ -1847,6 +1817,10 @@ async function createSitePlugin(input, options, preset) {
         const mismatch = authMismatch(auth)
         if (mismatch) return { error: mismatch, windows: [] }
         const ua = pickUserAgent(null, userAgent)
+        if (isFreegg) {
+          const url = new URL("/api/usage/token/", baseUrl).href
+          return freeggUsage(url, key, ua, gatewayRequestHeaders(auth, key, url, "GET"))
+        }
         if (site.panelKind === "ninek") {
           return withCheckinStatus(await ninekUsage(site, auth, ua, AbortSignal.timeout(15000),
             gatewayRequestHeaders(auth, key, `${baseUrl}/user/balance`, "GET")), auth)
@@ -1969,7 +1943,7 @@ async function createSitePlugin(input, options, preset) {
       } : {}),
       // magpie 自己的钩子：账号的会话快过期时由 magpie 调，续期后写回账号。
       // 面板令牌过期不影响网关请求，但签到要用，所以两者都要保住。
-      ...(site.panelKind === "ninek" ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
+      ...(site.panelKind === "ninek" || isFreegg ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
         if (authMismatch(auth)) return {}
         const refreshToken = refreshTokenOf(auth)
         if (!refreshToken) return {}
@@ -2190,20 +2164,21 @@ async function createSitePlugin(input, options, preset) {
     provider: {
       id: PROVIDER,
       async models(provider, { auth } = {}) {
+        if (isFreegg) capFreeggModels(provider.models, site.contextLimit)
         const key = apiKeyOf(auth)
         if (!key) return provider.models
         if (authMismatch(auth)) return provider.models
         const ua = pickUserAgent(null, userAgent)
-        if (site.panelKind === "ninek") {
+        if (site.panelKind === "ninek" || isFreegg) {
           const requestHeaders = gatewayRequestHeaders(auth, key, `${baseUrl}/models`, "GET")
           const rows = await listModelsForKey(key, ua, baseUrl, requestHeaders)
           if (!rows.length) return provider.models
           const out = {}
           for (const row of rows) {
             const id = typeof row?.id === "string" ? row.id : ""
-            if (!id) continue
+            if (!id.trim() || Object.hasOwn(Object.prototype, id)) continue
             const spec = MODELS[id] ?? CLAUDE_OPUS_MODELS[id]
-            out[id] = wireEntry(
+            const entry = wireEntry(
               spec ? modelEntry(spec, id) : {
                 id, name: row.display_name ?? row.name ?? id,
                 limit: liveModelLimit(id), reasoning: false, tool_call: true,
@@ -2211,6 +2186,11 @@ async function createSitePlugin(input, options, preset) {
               },
               { apiId: id, name: modelDisplayName(id, row.display_name ?? row.name), baseUrl },
             )
+            if (isFreegg) {
+              if (!setFreeggProtocols(entry, row)) continue
+              entry.limit = freeggLimits(entry.limit, site.contextLimit, row, Boolean(spec), provider.models?.[id]?.limit)
+            }
+            out[id] = entry
           }
           return Object.keys(out).length ? out : provider.models
         }
@@ -2410,3 +2390,4 @@ export const OmniAIPlugin = (input, options) => createSitePlugin(input, options,
 export const QingxiangPlugin = (input, options) => createSitePlugin(input, options, "qingxiang")
 export const YonghePlugin = (input, options) => createSitePlugin(input, options, "yonghe")
 export const NineKPlugin = (input, options) => createSitePlugin(input, options, "ninek")
+export const FreeGGPlugin = (input, options) => createSitePlugin(input, options, "freegg")

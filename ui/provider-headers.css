@@ -90,7 +90,8 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
   gap: 8px;
 }
 #rule-kind { width: 100px; flex: none; padding-inline: 6px; }
-#rule-target { flex: 1; }
+.target-field { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.match-row { align-items: flex-start; }
 #method-field { flex: 0 0 104px; }
 .hint, .status { font-size: 12px; color: var(--secondary); }
 .hint { margin-top: 5px; }
@@ -147,7 +148,7 @@ textarea[aria-invalid="true"] { border-color: var(--danger); }
   .editor, .rule-section { column-gap: 10px; }
   .match-row { flex-wrap: wrap; }
   #rule-kind { width: 89px; }
-  #rule-target { min-width: 104px; }
+  .target-field { min-width: 104px; }
   .rule { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; }
   .rule-headers { grid-area: 2 / 1 / 3 / -1; }
   #preset-menu { left: auto; right: -20px; width: 152px; }

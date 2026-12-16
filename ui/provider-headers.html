@@ -18,9 +18,19 @@
             <option value="models">模型 ID</option>
             <option value="apis">API 路径</option>
           </select>
-          <input id="rule-target" type="password" aria-label="API 密钥" aria-describedby="scope-hint" autocomplete="off" spellcheck="false" placeholder="输入 API 密钥">
+          <div class="target-field">
+            <select id="rule-target-choice" aria-describedby="scope-hint" hidden></select>
+            <input id="rule-target" type="password" aria-label="API 密钥" aria-describedby="scope-hint" autocomplete="off" spellcheck="false" placeholder="输入 API 密钥">
+          </div>
           <label id="method-field" hidden>
-            <input id="rule-method" type="text" autocomplete="off" spellcheck="false" aria-label="HTTP 方法（可选）" placeholder="方法（可选）">
+            <input id="rule-method" type="text" list="methods" autocomplete="off" spellcheck="false" aria-label="HTTP 方法（可选）" placeholder="方法（可选）">
+            <datalist id="methods">
+              <option value="POST"></option>
+              <option value="GET"></option>
+              <option value="PUT"></option>
+              <option value="PATCH"></option>
+              <option value="DELETE"></option>
+            </datalist>
           </label>
         </div>
         <p class="hint" id="scope-hint"></p>

@@ -2,9 +2,9 @@
 
 星驰原插件 `0.5.1` 的 [`auth.checkin(getAuth)`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1810) 使用当前账号的网页会话，通过 `GET /api/v1/user/checkin` 查询状态。遇到 401 时，插件会尝试续期并保存会话。只有活动开启且当天未签时，插件才向同一路径发送 `POST` 领取奖励。原插件还会在领取成功或确认已签到后处理抽奖票和盲盒。
 
-多站版 0.6.10 已同步原插件 `0.5.1` 的行为：星驰预设在签到成功或确认当天已签后调用 `drainLottery` 处理积累的抽奖票和盲盒，并在刷新用量时通过 `tickLottery` 按需单步抽奖或开盒。其他站点预设不触发星驰抽奖。
+多站版从 0.6.10 起同步了原插件 `0.5.1` 的抽奖与盲盒功能。星驰预设在签到成功或确认当天已签后调用 `drainLottery` 处理积累的抽奖票和盲盒，并在刷新用量时通过 `tickLottery` 按需单步抽奖或开盒。其他站点预设不触发星驰抽奖。
 
-多供应商插件的[六个预设](../site-presets.mjs)都[注册了 `auth.checkin`](../index.mjs#L1927)。Magpie [按账号安排签到](https://github.com/yetone/magpie/blob/v0.1.6343/internal/provider/plugin_checkin.go#L413)，并在[供应商编辑页](https://github.com/yetone/magpie/blob/v0.1.6343/internal/gui/assets/plugincheckins.js#L29)绘制开关、时间和「立即签到」。
+多站版 0.6.11 的[七个预设](../site-presets.mjs)中，星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI 和 NineK [注册了 `auth.checkin`](../index.mjs#L1931)。Magpie [按账号安排签到](https://github.com/yetone/magpie/blob/v0.1.6343/internal/provider/plugin_checkin.go#L413)，并在[供应商编辑页](https://github.com/yetone/magpie/blob/v0.1.6343/internal/gui/assets/plugincheckins.js#L29)绘制开关、时间和「立即签到」。FreeGG 仅支持 API key 登录，应用此补丁后也不会出现签到开关。
 
 在「供应商 → 编辑 → 高级 → 路由」中，「签到」位于「会话保持」和「备用」之间。该站需要有登录记录，且 Magpie 内置的「预热与签到」已启用。Magpie [只列出勾选「使用」的账号](https://github.com/yetone/magpie/blob/v0.1.6343/internal/provider/checkin.go#L359)。原版 `v0.1.6343` 在[同站至少有两个这样的账号](https://github.com/yetone/magpie/blob/v0.1.6343/internal/gui/assets/app.js#L22111)时显示账号独立开关。关闭「每日自动签到」会隐藏时间设置，保留账号选择。
 

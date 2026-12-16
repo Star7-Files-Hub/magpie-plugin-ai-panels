@@ -13,7 +13,8 @@ const factories = {
   qingxiang: plugins.QingxiangPlugin, yonghe: plugins.YonghePlugin,
 }
 const checkinFactories = factories
-const allFactories = { ...factories, ninek: plugins.NineKPlugin }
+const legacyFactories = { ...factories, ninek: plugins.NineKPlugin }
+const allFactories = { ...legacyFactories, freegg: plugins.FreeGGPlugin }
 const until = new Date(Date.now() + 86400000).toISOString()
 const stateOf = id => id === "omniai"
   ? { enabled: true, checked_in: false, can_checkin: true, amount: "30.00", streak: 2, next_reset_at: until }
@@ -43,8 +44,8 @@ async function mockFetch(handler, run) {
   try { return await run(calls) } finally { globalThis.fetch = original }
 }
 
-test("主入口注册六个供应商，预设可选，旧顶层站点选项只作用于星驰", async () => {
-  expect(Object.values(plugins).filter(fn => typeof fn === "function")).toHaveLength(6)
+test("主入口注册七个供应商，预设可选，旧顶层站点选项只作用于星驰", async () => {
+  expect(Object.values(plugins).filter(fn => typeof fn === "function")).toHaveLength(7)
   const config = {}
   for (const [id, factory] of Object.entries(allFactories)) {
     const hooks = await factory({}, {})
@@ -53,11 +54,11 @@ test("主入口注册六个供应商，预设可选，旧顶层站点选项只�
     expect(hooks.auth.icon).toBe(SITE_PRESETS[id].icon)
     expect(hooks.auth.icon).toMatch(/^data:image\/(?:svg\+xml|png);base64,[A-Za-z0-9+/=]+$/)
     expect(hooks.provider.id).toBe(id)
-    expect(hooks.auth.methods).toHaveLength(3)
-    expect(typeof hooks.auth.checkin).toBe("function")
+    expect(hooks.auth.methods).toHaveLength(id === "freegg" ? 1 : 3)
+    expect(typeof hooks.auth.checkin).toBe(id === "freegg" ? "undefined" : "function")
     expect(hooks.auth.options).toEqual([])
   }
-  expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek"])
+  expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg"])
   expect(new Set(Object.values(SITE_PRESETS).map(site => site.icon)).size).toBeGreaterThan(1)
   const existingProvider = { name: "用户自定义的轻享名称", api: "https://custom.example.test/v1" }
   const existingConfig = { provider: { qingxiang: existingProvider } }
@@ -76,6 +77,7 @@ test("主入口注册六个供应商，预设可选，旧顶层站点选项只�
   expect(resolveSitePreset("yonghe").baseUrl).toBe("https://a.12300.top/v1")
   expect(resolveSitePreset("ninek").baseUrl).toBe("https://ninek.eu.cc/api/v1")
   expect(resolveSitePreset("ninek").panelKind).toBe("ninek")
+  expect(resolveSitePreset("freegg")).toMatchObject({ baseUrl: "https://freegg.app/v1", contextLimit: 180_000 })
   expect(resolveSitePreset("ninek", { sites: { ninek: { baseUrl: "https://ninek.example.test/api/v1" } } }).panelBaseUrl).toBe("https://ninek.example.test")
   expect(() => resolveSitePreset("omniai", { presets: ["omnai"] })).toThrow()
   expect(() => resolveSitePreset("omniai", { sites: { omniai: { baseUrl: "https://user:password@example.test" } } })).toThrow()
@@ -95,7 +97,7 @@ test("移除 AgentRouter 导出、预设和图标后，旧配置仍能加载六�
   const originalOptions = structuredClone(options)
   const config = {}
   await mockFetch(() => Response.json({ status: "completed" }), async calls => {
-    for (const [id, factory] of Object.entries(allFactories)) {
+    for (const [id, factory] of Object.entries(legacyFactories)) {
       const hooks = await factory({}, options)
       await hooks.config(config)
       const auth = authOf(id, { autoCheckin: false, requestHeaders: { "X-Account": "existing" } })
@@ -115,7 +117,8 @@ test("移除 AgentRouter 导出、预设和图标后，旧配置仍能加载六�
     expect(calls).toHaveLength(6)
     expect(calls.every(call => call.url.hostname !== "agentrouter.org")).toBe(true)
   })
-  expect(Object.keys(config.provider)).toEqual(Object.keys(allFactories))
+  expect(Object.keys(config.provider)).toEqual(Object.keys(legacyFactories))
+  expect(await plugins.FreeGGPlugin({}, options)).toEqual({})
   expect(options).toEqual(originalOptions)
 })
 
@@ -205,7 +208,7 @@ test("新安装、设置不可读或仅其他站点曾关闭时，未声明的�
   }
 })
 
-for (const [id, factory] of Object.entries(allFactories)) {
+for (const [id, factory] of Object.entries(legacyFactories)) {
   test(`${id} 仅旧版明确关闭时展示恢复选项，恢复后原生调度生效且不改写宿主配置`, async () => {
     const directory = await mkdtemp(join(tmpdir(), "panel-checkin-"))
     const file = join(directory, "settings.json")

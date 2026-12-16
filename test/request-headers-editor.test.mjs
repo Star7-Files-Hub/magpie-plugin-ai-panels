@@ -210,6 +210,9 @@ test("local editor updates only modelApiHeaders and retains backup and unrelated
       assert.equal(state.response.status, 200)
       assert.deepEqual(state.value.apiKeyHeaders, { "fixture-key": { "x-key-header": "keep" } })
       assert.deepEqual(state.value.modelApiHeaders, { apis: {}, models: {} })
+      assert.ok(state.value.choices.models.some(group => group.values.includes("gpt-6")))
+      assert.ok(state.value.choices.apis.some(group => group.values.includes("/v1/responses")))
+      assert.doesNotMatch(JSON.stringify(state.value.choices), /fixture-key/)
 
       const saved = await call("/api/save", {
         revision: state.value.revision,
@@ -220,6 +223,7 @@ test("local editor updates only modelApiHeaders and retains backup and unrelated
       })
       assert.equal(saved.response.status, 200)
       assert.deepEqual(saved.value.apiKeyHeaders, state.value.apiKeyHeaders)
+      assert.ok(saved.value.choices.models.some(group => group.values.includes("fixture-model")))
       assert.match(saved.value.backup, /^plugins\.json\.model-api-headers-.*\.bak$/)
 
       const actual = JSON.parse(await readFile(fixture.configPath, "utf8"))
@@ -316,6 +320,7 @@ test("legacy model-only saves preserve the raw API-key configuration structure",
       })
       assert.equal(unchanged.response.status, 200)
       assert.equal(unchanged.value.unchanged, true)
+      assert.deepEqual(unchanged.value.choices, saved.value.choices)
       assert.equal(unchanged.value.revision, saved.value.revision)
       assert.equal(JSON.parse(await readFile(fixture.configPath, "utf8")).plugins[1].options.apiKeyHeaders, rawKeyHeaders)
     })

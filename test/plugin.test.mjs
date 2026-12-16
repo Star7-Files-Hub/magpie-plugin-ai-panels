@@ -257,8 +257,8 @@ test("签到状态分类：未开启 / 已签 / 可签", () => {
 
 // ---- 转盘抽奖 + 盲盒 ---------------------------------------------------
 //
-// 抽奖由 usage 钩子（magpie 每 3 分钟轮询）驱动，每次只做一个动作，
-// 间隔由落盘时间戳控制。签到本身不再抽奖。
+// 签到后由 drainLottery 批量处理。usage 轮询另由 tickLottery 每次补做一个动作，
+// 间隔由落盘时间戳控制。
 
 const { stepLottery, lotteryMessage, tickLottery } = _internal
 

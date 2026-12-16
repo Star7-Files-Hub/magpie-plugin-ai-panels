@@ -4,6 +4,8 @@ import {
   removeRule,
 } from "./header-rules.mjs"
 import { formatHeaderValue, HEADER_PRESETS, mergeHeaderPreset } from "./header-presets.mjs"
+import { recentModelIds, targetChoices } from "./target-choices.mjs"
+import { createTargetPicker } from "./target-picker.mjs"
 
 const byId = id => document.getElementById(id)
 const ui = {
@@ -11,6 +13,7 @@ const ui = {
   kind: byId("rule-kind"),
   hint: byId("scope-hint"),
   target: byId("rule-target"),
+  targetChoice: byId("rule-target-choice"),
   methodField: byId("method-field"),
   method: byId("rule-method"),
   rows: byId("header-rows"),
@@ -30,10 +33,12 @@ const ui = {
 
 const labels = {
   apiKeys: { kind: "API 密钥", target: "API 密钥", placeholder: "输入 API 密钥", hint: "仅匹配使用此密钥的请求。" },
-  models: { kind: "模型 ID", target: "模型 ID", placeholder: "输入完整模型 ID", hint: "所有站点共用，按完整模型 ID 匹配。" },
-  apis: { kind: "API 路径", target: "API 路径或完整 URL", placeholder: "/v1/responses", hint: "路径适用于所有站点。填写完整 URL 可限定站点。" },
+  models: { kind: "模型 ID", target: "自定义模型 ID", placeholder: "输入完整模型 ID", hint: "所有站点共用，按完整模型 ID 匹配。" },
+  apis: { kind: "API 路径", target: "自定义 API 路径或完整 URL", placeholder: "输入路径或完整 URL", hint: "通用路径适用于所有站点。选择完整 URL 可限定站点。" },
 }
 
+const showTarget = createTargetPicker(ui.targetChoice, ui.target)
+let recentModels = []
 let workingOptions = {}
 let originalRevision = ""
 let pending = []
@@ -247,14 +252,16 @@ function readTarget() {
   return target.trim()
 }
 
-function updateTargetFields() {
-  const selected = labels[ui.kind.value]
+function updateTargetFields(target = "") {
+  const kind = ui.kind.value
+  const selected = labels[kind]
+  const choices = kind === "apiKeys" ? [] : targetChoices(workingOptions, magpie.context?.provider?.id, recentModels)[kind]
+  showTarget(kind, choices, target)
   ui.target.setAttribute("aria-label", selected.target)
   ui.hint.textContent = selected.hint
   ui.target.placeholder = selected.placeholder
-  ui.target.type = ui.kind.value === "apiKeys" ? "password" : "text"
-  ui.methodField.hidden = ui.kind.value !== "apis"
-  if (ui.kind.value !== "apis") ui.method.value = ""
+  ui.methodField.hidden = kind !== "apis"
+  if (kind !== "apis") ui.method.value = ""
 }
 
 function updatePendingState() {
@@ -345,7 +352,6 @@ function resetEditor({ preserveKind = false } = {}) {
   editing = null
   editorTouched = false
   ui.kind.value = preserveKind ? kind : "apiKeys"
-  ui.target.value = ""
   ui.method.value = ""
   ui.rows.replaceChildren()
   addHeader()
@@ -361,22 +367,17 @@ function beginEdit(item) {
     return
   }
   editing = { kind: item.kind, target: item.target }
-  ui.target.value = ""
   ui.kind.value = item.kind
-  updateTargetFields()
-  if (item.kind === "apis") {
-    const parsed = apiRuleParts(item.target)
-    ui.method.value = parsed.method
-    ui.target.value = parsed.target
-  } else {
-    ui.target.value = item.target
-  }
+  const parsed = item.kind === "apis" ? apiRuleParts(item.target) : { target: item.target, method: "" }
+  updateTargetFields(parsed.target)
+  ui.method.value = parsed.method
   ui.rows.replaceChildren()
   for (const [name, value] of Object.entries(item.headers)) addHeader(name, value)
   editorTouched = false
   ui.stage.textContent = "暂存修改"
   updatePendingState()
-  ui.target.focus()
+  const field = ui.target.hidden ? ui.targetChoice : ui.target
+  field.focus()
 }
 
 function cancelCurrentEdit() {
@@ -493,15 +494,18 @@ async function start() {
   busy = true
   updatePendingState()
   await magpie.ready
+  recentModelIds(magpie).then(ids => {
+    recentModels = ids
+    if (ids.length && ui.kind.value === "models" && ui.target.hidden) updateTargetFields(ui.target.value)
+  })
   await loadOptions()
 }
 
 ui.kind.addEventListener("change", () => {
-  // Clear the old target before a key field can become a plain text field.
-  ui.target.value = ""
   updateTargetFields()
   if (editing) markEditorTouched()
 })
+ui.targetChoice.addEventListener("change", markEditorTouched)
 ui.target.addEventListener("input", markEditorTouched)
 ui.method.addEventListener("input", markEditorTouched)
 ui.rows.addEventListener("input", markEditorTouched)

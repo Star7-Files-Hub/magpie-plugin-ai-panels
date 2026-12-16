@@ -362,6 +362,168 @@
     }
   }
 
+  // model-catalog.mjs
+  var MODELS = {
+    "gpt-5.6": { name: "GPT-5.6", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-5.6-sol": { name: "GPT-5.6 Sol", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-5.6-terra": { name: "GPT-5.6 Terra", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-5.6-luna": { name: "GPT-5.6 Luna", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-6": { name: "GPT-6", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-6-sol": { name: "GPT-6 Sol", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-6-luna": { name: "GPT-6 Luna", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-6-astra": { name: "GPT-6 Astra", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-6.1-sol": { name: "GPT-6.1 Sol", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-6.1-terra": { name: "GPT-6.1 Terra", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-5.5": { name: "GPT-5.5", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-5.4": { name: "GPT-5.4", context: 1050000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-5.4-mini": { name: "GPT-5.4 Mini", context: 400000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-5.3-codex-spark": { name: "GPT-5.3 Codex Spark", context: 128000, output: 32000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "gpt-5.2": { name: "GPT-5.2", context: 400000, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "codex-auto-review": { name: "Codex Auto Review", context: 128000, output: 32768, efforts: ["low", "medium", "high", "xhigh", "max"] }
+  };
+  var CLAUDE_OPUS_MODELS = {
+    "claude-opus-4-8": { name: "Claude Opus 4.8", context: 1e6, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "claude-opus-5": { name: "Claude Opus 5", context: 1e6, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] },
+    "claude-opus-5-5": { name: "Claude Opus 5.5", context: 1e6, output: 128000, efforts: ["low", "medium", "high", "xhigh", "max"] }
+  };
+
+  // site-urls.mjs
+  var SITE_URLS = Object.freeze({
+    xingchi: "https://api.xingchiapi.com/v1",
+    openminds: "https://openminds.one/v1",
+    omniai: "https://sub.omniai.cc/v1",
+    qingxiang: "https://gogo.aiqingxiang.xyz/v1",
+    yonghe: "https://a.12300.top/v1",
+    ninek: "https://ninek.eu.cc/api/v1",
+    freegg: "https://freegg.app/v1"
+  });
+
+  // ui/target-choices.mjs
+  var builtinModels = [...Object.keys(MODELS), ...Object.keys(CLAUDE_OPUS_MODELS)];
+  async function recentModelIds(bridge) {
+    const provider = bridge.context?.provider?.id;
+    if (!provider || !bridge.read)
+      return [];
+    const start = new Date;
+    start.setDate(start.getDate() - 29);
+    const from = [start.getFullYear(), start.getMonth() + 1, start.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+    try {
+      const day = await bridge.read("usage:day", { from });
+      const ids = new Set;
+      for (const agent of day?.agents ?? []) {
+        for (const row of agent?.models ?? []) {
+          if (row?.provider === provider && typeof row.model === "string" && row.model.trim()) {
+            ids.add(row.model.trim());
+          }
+        }
+      }
+      return [...ids];
+    } catch {
+      return [];
+    }
+  }
+  function apiGroups(options, providerId) {
+    const provider = providerId?.replace(/-plugin$/, "");
+    const ids = Object.keys(SITE_URLS).filter((id) => !Array.isArray(options.presets) || options.presets.includes(id));
+    const groups = [];
+    const paths = new Set;
+    ids.sort((a, b) => Number(b === provider) - Number(a === provider));
+    for (const id of ids) {
+      const site = options.sites?.[id];
+      const legacy = id === "xingchi" ? options : {};
+      if ((site?.enabled ?? legacy.enabled) === false)
+        continue;
+      let base;
+      try {
+        base = new URL(site?.baseUrl ?? legacy.baseUrl ?? SITE_URLS[id]);
+      } catch {
+        continue;
+      }
+      if (!["http:", "https:"].includes(base.protocol) || base.search || base.hash || !base.href.startsWith(base.origin + "/"))
+        continue;
+      const prefix = base.pathname.replace(/\/+$/, "");
+      const endpoints = ["responses", "chat/completions", "messages", "models"].map((name) => prefix + "/" + name);
+      if (id === "freegg")
+        endpoints.push("/api/usage/token/");
+      else
+        endpoints.push(prefix + (id === "ninek" ? "/user/balance" : "/usage"));
+      for (const path of endpoints)
+        paths.add(path);
+      groups.push({
+        label: id === provider ? "仅本站 · " + base.host : "仅 " + base.host,
+        values: endpoints.map((path) => base.origin + path)
+      });
+    }
+    return [{ label: "通用路径", values: [...paths] }, ...groups];
+  }
+  function distinctGroups(groups) {
+    const seen = new Set;
+    const result = [];
+    for (const { label, values } of groups) {
+      const unique = [...new Set(values)].filter((value) => !seen.has(value));
+      if (!unique.length)
+        continue;
+      result.push({ label, values: unique });
+      for (const value of unique)
+        seen.add(value);
+    }
+    return result;
+  }
+  function targetChoices(options, provider = "", recent = []) {
+    const { models, apis } = normalizeModelApiHeaders(options.modelApiHeaders);
+    const paths = Object.keys(apis).map((rule) => rule.replace(/^\S+\s+/, ""));
+    return {
+      models: distinctGroups([
+        { label: "本站近期使用", values: recent },
+        { label: "已配置", values: Object.keys(models) },
+        { label: "内置模型", values: builtinModels }
+      ]),
+      apis: distinctGroups([
+        ...apiGroups(options, provider),
+        { label: "已配置", values: paths }
+      ])
+    };
+  }
+
+  // ui/target-picker.mjs
+  function createTargetPicker(select, input) {
+    const custom = new Option("自定义…", "__custom__");
+    select.addEventListener("change", () => {
+      input.hidden = select.selectedOptions[0] !== custom;
+      if (input.hidden)
+        input.value = select.value;
+      else
+        input.focus();
+    });
+    return function showTarget(kind, groups, target = "") {
+      input.value = "";
+      select.replaceChildren();
+      const isKey = kind === "apiKeys";
+      input.type = isKey ? "password" : "text";
+      input.value = target;
+      input.hidden = !isKey;
+      select.hidden = isKey;
+      if (isKey)
+        return;
+      const label = kind === "models" ? "模型 ID" : "API 路径";
+      select.setAttribute("aria-label", label);
+      select.append(new Option("选择" + label, ""));
+      for (const { label, values } of groups) {
+        const group = document.createElement("optgroup");
+        group.label = label;
+        for (const value of values)
+          group.append(new Option(value, value));
+        select.append(group);
+      }
+      select.append(custom);
+      select.value = target;
+      if (select.selectedIndex < 0 || select.selectedOptions[0] === custom) {
+        custom.selected = true;
+        input.hidden = false;
+      }
+    };
+  }
+
   // ui/provider-headers.mjs
   var byId = (id) => document.getElementById(id);
   var ui = {
@@ -369,6 +531,7 @@
     kind: byId("rule-kind"),
     hint: byId("scope-hint"),
     target: byId("rule-target"),
+    targetChoice: byId("rule-target-choice"),
     methodField: byId("method-field"),
     method: byId("rule-method"),
     rows: byId("header-rows"),
@@ -387,9 +550,11 @@
   };
   var labels = {
     apiKeys: { kind: "API 密钥", target: "API 密钥", placeholder: "输入 API 密钥", hint: "仅匹配使用此密钥的请求。" },
-    models: { kind: "模型 ID", target: "模型 ID", placeholder: "输入完整模型 ID", hint: "所有站点共用，按完整模型 ID 匹配。" },
-    apis: { kind: "API 路径", target: "API 路径或完整 URL", placeholder: "/v1/responses", hint: "路径适用于所有站点。填写完整 URL 可限定站点。" }
+    models: { kind: "模型 ID", target: "自定义模型 ID", placeholder: "输入完整模型 ID", hint: "所有站点共用，按完整模型 ID 匹配。" },
+    apis: { kind: "API 路径", target: "自定义 API 路径或完整 URL", placeholder: "输入路径或完整 URL", hint: "通用路径适用于所有站点。选择完整 URL 可限定站点。" }
   };
+  var showTarget = createTargetPicker(ui.targetChoice, ui.target);
+  var recentModels = [];
   var workingOptions = {};
   var originalRevision = "";
   var pending = [];
@@ -605,14 +770,16 @@
       return target;
     return target.trim();
   }
-  function updateTargetFields() {
-    const selected = labels[ui.kind.value];
+  function updateTargetFields(target = "") {
+    const kind = ui.kind.value;
+    const selected = labels[kind];
+    const choices = kind === "apiKeys" ? [] : targetChoices(workingOptions, magpie.context?.provider?.id, recentModels)[kind];
+    showTarget(kind, choices, target);
     ui.target.setAttribute("aria-label", selected.target);
     ui.hint.textContent = selected.hint;
     ui.target.placeholder = selected.placeholder;
-    ui.target.type = ui.kind.value === "apiKeys" ? "password" : "text";
-    ui.methodField.hidden = ui.kind.value !== "apis";
-    if (ui.kind.value !== "apis")
+    ui.methodField.hidden = kind !== "apis";
+    if (kind !== "apis")
       ui.method.value = "";
   }
   function updatePendingState() {
@@ -689,7 +856,6 @@
     editing = null;
     editorTouched = false;
     ui.kind.value = preserveKind ? kind : "apiKeys";
-    ui.target.value = "";
     ui.method.value = "";
     ui.rows.replaceChildren();
     addHeader();
@@ -704,23 +870,18 @@
       return;
     }
     editing = { kind: item.kind, target: item.target };
-    ui.target.value = "";
     ui.kind.value = item.kind;
-    updateTargetFields();
-    if (item.kind === "apis") {
-      const parsed = apiRuleParts(item.target);
-      ui.method.value = parsed.method;
-      ui.target.value = parsed.target;
-    } else {
-      ui.target.value = item.target;
-    }
+    const parsed = item.kind === "apis" ? apiRuleParts(item.target) : { target: item.target, method: "" };
+    updateTargetFields(parsed.target);
+    ui.method.value = parsed.method;
     ui.rows.replaceChildren();
     for (const [name, value] of Object.entries(item.headers))
       addHeader(name, value);
     editorTouched = false;
     ui.stage.textContent = "暂存修改";
     updatePendingState();
-    ui.target.focus();
+    const field = ui.target.hidden ? ui.targetChoice : ui.target;
+    field.focus();
   }
   function cancelCurrentEdit() {
     resetEditor({ preserveKind: true });
@@ -830,14 +991,19 @@
     busy = true;
     updatePendingState();
     await magpie.ready;
+    recentModelIds(magpie).then((ids) => {
+      recentModels = ids;
+      if (ids.length && ui.kind.value === "models" && ui.target.hidden)
+        updateTargetFields(ui.target.value);
+    });
     await loadOptions();
   }
   ui.kind.addEventListener("change", () => {
-    ui.target.value = "";
     updateTargetFields();
     if (editing)
       markEditorTouched();
   });
+  ui.targetChoice.addEventListener("change", markEditorTouched);
   ui.target.addEventListener("input", markEditorTouched);
   ui.method.addEventListener("input", markEditorTouched);
   ui.rows.addEventListener("input", markEditorTouched);
