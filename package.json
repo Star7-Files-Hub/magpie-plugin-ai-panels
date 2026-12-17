@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-ai-panels",
-  "version": "0.6.11",
+  "version": "0.6.12",
   "description": "Magpie 多站点 AI 面板，支持 FreeGG 的 180k 上下文窗口、六站原生签到和按模型、API 路径或密钥设置请求头",
   "type": "module",
   "main": "./index.mjs",
@@ -96,6 +96,7 @@
       ],
       "sites": {},
       "historyPacking": true,
+      "repackQuantum": 15,
       "probeTools": true,
       "apiKeyHeaders": {},
       "modelApiHeaders": {

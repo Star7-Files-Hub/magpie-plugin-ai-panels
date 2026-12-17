@@ -107,6 +107,31 @@ test("Request 输入和 init 方法均能匹配 API 规则，模型规则只覆�
   })
 })
 
+test("API 密钥请求头覆盖入站头和星驰自动 UA；旧 Codex UA 原样发出并由网关返回错误", async () => {
+  const hooks = await plugins.XingchiPlugin({}, {
+    apiKeyHeaders: {
+      "fixture-primary-key": {
+        originator: "codex_cli_rs",
+        "user-agent": "codex_cli_rs/0.167.0 (Mac OS)",
+      },
+    },
+  })
+  const loader = await hooks.auth.loader(async () => apiAuth())
+  await mockFetch(call => {
+    expect(call.headers.get("authorization")).toBe("Bearer fixture-primary-key")
+    expect(call.headers.get("originator")).toBe("codex_cli_rs")
+    expect(call.headers.get("user-agent")).toBe("codex_cli_rs/0.167.0 (Mac OS)")
+    return Response.json({ error: { message: "upgrade client" } }, { status: 403 })
+  }, async calls => {
+    const response = await loader.fetch(`${loader.baseURL}/responses`, {
+      method: "POST",
+      body: apiBody("gpt-6.1-sol"),
+    })
+    expect(response.status).toBe(403)
+    expect(calls).toHaveLength(1)
+  })
+})
+
 test("模型列表、用量与工具探测分别匹配 API 路径；探测缓存随模型请求头变化", async () => {
   const hooks = await plugins.OmniAIPlugin({}, {
     modelApiHeaders: {

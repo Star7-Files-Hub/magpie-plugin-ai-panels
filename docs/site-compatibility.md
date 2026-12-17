@@ -1,6 +1,6 @@
 # 多站点 AI 面板：站点接口核对
 
-本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.11。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
+本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.12。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
 下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG 的适配范围。核对时未使用账号凭据，也未执行签到、邀请奖励领取或模型调用。
 
 ## OmniAI
@@ -39,7 +39,7 @@
 原插件 `0.5.0` 在[刷新用量时调用 `tickLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1679)。`0.5.1` 在签到成功或确认当天已签后还会调用 [`drainLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1864) 处理积累的抽奖票和盲盒。
 
 多站版在[签到成功或确认已签后调用 `drainLottery`](../index.mjs#L1587)，优先开盲盒，再抽转盘，最多执行 20 次。插件还会在[刷新用量时调用 `tickLottery`](../index.mjs#L1914)，按新消费或已知待办单步抽奖或开盒。可通过 `sites.xingchi.lottery: false` 关闭这两种自动操作。其他预设不触发星驰抽奖。
-0.6.11 已对照[星驰上游的抽奖与开盒实现](https://github.com/2228293026/magpie-plugin-xingchi/blob/e303e4f0b2b0178dfdd351c596cea49f6a450ee1/index.mjs#L1137)核实两种触发方式，均有离线测试覆盖。项目继续采用 [MIT License](../LICENSE)，保留原有版权声明。
+0.6.12 在保留上述抽奖与开盒逻辑的基础上，对照星驰上游 `0.5.4` 的客户端身份和 GPT-6.3 Astra 参数更新了请求改写：GPT/Codex 模型使用至少 `codex_cli_rs/0.178.0` 的 UA，`gpt-6.3-astra` 支持 `persistent` 思考档位与 `priority` 服务档位；响应头前的可重放连接失败最多自动重试一次。模型历史归档默认按 15 条模型输出对齐，配置项 `repackQuantum` 可设为 1–60。项目继续采用 [MIT License](../LICENSE)，保留原有版权声明。
 
 ## 轻享 AI（gogo.aiqingxiang.xyz）
 
@@ -102,6 +102,7 @@
 ## FreeGG（freegg.app）
 
 - 0.6.11 新增 [FreeGG](https://freegg.app/) 预设，使用 New API 的密钥接口，默认网关为 `https://freegg.app/v1`。此预设只接受模型 API key，不注册网页登录、会话续期或签到功能。
+- 本次只读核对 `GET https://freegg.app/api/status` 返回 `checkin_enabled: false`；未授权的 `/api/user/checkin` 也不能作为可用入口。站点所说的“登录即送”对应 New API 的 Daily Allowance 设置：已登录用户每天首次打开面板时由站点自动发放固定额度，和手动签到接口是两套机制。FreeGG 当前浏览器会话的 access token 只在内存中，刷新依赖 HttpOnly 的 `new_api_refresh` cookie 与 `X-Auth-Session`，现有插件的 localStorage 令牌读取流程不能安全复用。因此 0.6.12 仍保持 API key-only，不注册伪签到钩子；是否开启 Daily Allowance 也不会由公开状态接口披露。
 - 插件通过 `GET /v1/models` 获取当前密钥的模型清单。模型声明 `supported_endpoint_types` 时，按支持的协议选择 Responses、Messages 或 Chat Completions。仅支持生图或向量接口的模型会跳过。
 - 插件向 Magpie 报告的上下文窗口最多为 **180,000 token**，仅适用于 FreeGG。在已有配置、已知模型规格和上游明确返回的有效窗口中取较小值。没有明确窗口信息的未知模型沿用 128,000 token 的默认值。模型清单刷新失败时，已有模型配置仍受上限约束。
 - 在 Magpie 中为某个模型或客户端（agent）单独设置的窗口可以覆盖插件值。此限制作用于模型窗口配置，插件不会主动截断请求正文。
@@ -172,13 +173,13 @@ API key 请求头、模型来源、分组和缓存隔离。真实账号的完整
 
 ### 原生签到的离线验证记录
 
-0.6.10 的 22 个文件中，463 项测试全部通过，覆盖星驰签到后清票/开盲盒（上限 20 次、失败签到不触发、续期令牌复用、非星驰站点隔离）与用量驱动抽奖。此前 0.6.9 已在隔离的 Magpie 插件宿主中完成六站模拟签到与 18 个模拟账号迁移核对，并用原生界面代码发出 93 次模拟请求覆盖站点开关、同名账号设置、单账号立即签到和独立时间切换。以上验证不涉及实际网关、真实账号或定时器到点执行。
+0.6.10 的 22 个文件中，463 项测试全部通过，覆盖星驰签到后清票/开盲盒（上限 20 次、失败签到不触发、续期令牌复用、非星驰站点隔离）与用量驱动抽奖。0.6.12 的 25 个测试文件共 489 项离线测试全部通过；该版本继续使用 Magpie 原生调度，并把历史归档边界默认设为 15 条模型输出，可通过插件选项 `repackQuantum` 调整为 1–60 的整数。归档会保留完整原文、附件和当前请求，只有达到已知模型上限时才重打包。以上验证不涉及实际网关、真实账号或定时器到点执行。
 
 ## 按 API 密钥、模型或 API 路径设置请求头
 
-七个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。
+七个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
 
-0.6.11 的内嵌面板和本地编辑器均可下拉选择「模型 ID」和「API 路径」。选择「自定义…」可补充列表外的匹配值。
+0.6.11 的内嵌面板和本地编辑器均可下拉选择「模型 ID」和「API 路径」。选择「自定义…」可补充列表外的匹配值；0.6.12 同步加入 `gpt-6.3-astra` 的 `persistent` 思考档位和 `priority` 服务档位。
 
 - 模型候选来自已配置的规则和内置模型。内嵌面板还会通过 Magpie 的 `usage:day` 读取本站近 30 天使用过的模型并优先展示。用量读取不可用时保留其他候选。下拉列表不代表密钥的实时模型权限。
 - 路径候选包括启用站点的通用路径、限定单站的完整 URL 和已配置路径。NineK 的模型前缀为 `/api/v1`，FreeGG 用量路径为 `/api/usage/token/`。

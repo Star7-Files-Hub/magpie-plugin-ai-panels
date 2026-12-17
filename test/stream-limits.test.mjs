@@ -25,7 +25,7 @@ async function client(options = {}) {
   return await plugin.auth.loader(async () => ({ type: "api", key: "sk-stream" }))
 }
 
-function send(loader, turns = 21, stream = true) {
+function send(loader, turns = 21, stream = true, model = "gpt-6.1-sol") {
   const input = Array.isArray(turns) ? turns : []
   if (!Array.isArray(turns)) {
     for (let turn = 1; turn <= turns; turn++) {
@@ -35,7 +35,7 @@ function send(loader, turns = 21, stream = true) {
   }
   return loader.fetch("https://api.xingchiapi.com/v1/responses", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: "gpt-6.1-sol", input, stream }),
+    body: JSON.stringify({ model, input, stream }),
   })
 }
 
@@ -301,7 +301,7 @@ test("关闭封装时，明确的 HTTP 403 SSE UA 拒绝仍能回退一次", asy
       : response(completed)
   }, async () => {
     const loader = await client({ historyPacking: false, userAgent: "claude" })
-    expect(await (await send(loader, 2)).text()).toBe(completed)
+    expect(await (await send(loader, 2, true, "vendor-chat")).text()).toBe(completed)
     expect(uas).toHaveLength(2)
     expect(uas[0]).toStartWith("claude-cli/")
     expect(uas[1]).toStartWith("opencode/")

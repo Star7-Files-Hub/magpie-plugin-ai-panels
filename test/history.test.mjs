@@ -14,9 +14,8 @@ function conversation(turns) {
 }
 
 function archivedItems(packed) {
-  // 归档 JSON 在说明之后；切点越过最新用户请求时，说明和 JSON 之间还有一段重复的请求。
-  const text = packed[0].content[1].text
-  return JSON.parse(text.startsWith(CURRENT_REQUEST_HEADER) ? packed[0].content[2].text : text)
+  const text = packed[0].content.find(part => typeof part?.text === "string" && part.text.startsWith("[")).text
+  return JSON.parse(text)
 }
 
 function completedTools(count) {
@@ -32,17 +31,18 @@ test("模型预算在上限之下预留余量，学到的上限不等于保留�
   // 学到的上限是网关拒绝时的轮数；保留到上限会让每次请求都贴着拒绝线。
   const input = completedTools(120)
   const packed = packResponsesHistory(input, undefined, 50)
-  expect(countResponsesModelTurns(packed)).toBe(45)
+  expect(countResponsesModelTurns(packed)).toBe(48)
   expect([...archivedItems(packed), ...packed.slice(1)]).toEqual(input)
   // 历史正好等于上限时同样提前打包，而不是原样发到拒绝线。
   const exact = packResponsesHistory(completedTools(50), undefined, 50)
-  expect(countResponsesModelTurns(exact)).toBe(45)
+  expect(countResponsesModelTurns(exact)).toBe(38)
   expect([...archivedItems(exact), ...exact.slice(1)]).toEqual(completedTools(50))
   // 余量之内保持原结构。
   expect(packResponsesHistory(completedTools(45), undefined, 50)).toEqual(completedTools(45))
   // 小上限不能把余量扣到零，至少保留一轮原生模型输出。
   const small = packResponsesHistory(completedTools(20), undefined, 3)
-  expect(countResponsesModelTurns(small)).toBe(1)
+  expect(countResponsesModelTurns(small)).toBeGreaterThanOrEqual(1)
+  expect(countResponsesModelTurns(small)).toBeLessThan(3)
   expect([...archivedItems(small), ...small.slice(1)]).toEqual(completedTools(20))
 })
 
@@ -57,6 +57,20 @@ test("模型预算可在同一用户任务内合并已完成工具步骤，再�
   expect(second.at(-1)).toEqual(input.at(-1))
 })
 
+test("默认 15 条归档粒度保持前缀稳定，并允许自定义粒度", () => {
+  const archivedText = (turns, quantum) => packResponsesHistory(
+    completedTools(turns), undefined, 100, quantum,
+  )[0].content.find(part => typeof part?.text === "string" && part.text.startsWith("[")).text
+
+  const first = archivedText(105)
+  expect(archivedText(114)).toBe(first)
+  expect(archivedText(115)).not.toBe(first)
+
+  const customFirst = archivedText(105, 5)
+  expect(archivedText(109, 5)).toBe(customFirst)
+  expect(archivedText(110, 5)).not.toBe(customFirst)
+})
+
 test("模型预算不拆开未完成工具或近期结果对旧调用的引用", () => {
   const pending = completedTools(10)
   pending.splice(2, 1)
@@ -66,7 +80,7 @@ test("模型预算不拆开未完成工具或近期结果对旧调用的引用",
   expect(packResponsesHistory(referenced, undefined, 3)).toBe(referenced)
 })
 
-test("切点越过最新用户请求时，在归档之前原样重复该请求，归档记录保持完整", () => {
+test("切点越过最新用户请求时，在稳定归档之后重复该请求，归档记录保持完整", () => {
   // 一条用户指令后连续执行很多工具步骤时，切点会落到这条指令之后。
   const input = [{ role: "user", content: [{ type: "input_text", text: "修复入口相位错误并部署 原文" }] }]
   for (let step = 1; step <= 30; step++) {
@@ -75,9 +89,9 @@ test("切点越过最新用户请求时，在归档之前原样重复该请求�
   }
   const before = structuredClone(input)
   const packed = packResponsesHistory(input, undefined, 10)
-  // 模型读完说明就能看到当前任务，不必先读完归档 JSON。
-  expect(packed[0].content[1].text).toBe(CURRENT_REQUEST_HEADER + "修复入口相位错误并部署 原文" + "\n\nArchived history follows.\n")
-  expect(packed[0].content[2].text.startsWith("[")).toBe(true)
+  // 请求文本放在归档之后，保持可复用的归档前缀不变。
+  expect(packed[0].content[1].text.startsWith("[")).toBe(true)
+  expect(packed[0].content.at(-1).text).toBe(CURRENT_REQUEST_HEADER + "修复入口相位错误并部署 原文" + "\n\nArchived history follows.\n")
   expect(countResponsesModelTurns(packed)).toBeLessThanOrEqual(10)
   // 用户轮次数量不变：重复的请求只是归档容器里的一段文字。
   expect(packed.filter(item => item.role === "user").length).toBe(1)
@@ -86,7 +100,7 @@ test("切点越过最新用户请求时，在归档之前原样重复该请求�
   expect([...archivedItems(packed), ...packed.slice(1)]).toEqual(before)
   // 重新打包时认出重复段，不把它当作历史，也不重复嵌套。
   const again = packResponsesHistory(packed, undefined, 4)
-  expect(again[0].content[1].text).toBe(CURRENT_REQUEST_HEADER + "修复入口相位错误并部署 原文" + "\n\nArchived history follows.\n")
+  expect(again[0].content.at(-1).text).toBe(CURRENT_REQUEST_HEADER + "修复入口相位错误并部署 原文" + "\n\nArchived history follows.\n")
   expect(countResponsesModelTurns(again)).toBeLessThanOrEqual(4)
   expect([...archivedItems(again), ...again.slice(1)]).toEqual(before)
   // 最新用户请求仍在原生部分时不重复。
@@ -99,7 +113,7 @@ test("切点越过最新用户请求时，在归档之前原样重复该请求�
   expect(kept[0].content[1].text.startsWith("[")).toBe(true)
   expect(kept[0].content).toContainEqual({ type: "input_image", image_url: "data:image/png;base64,AAAA" })
   expect(archivedItems(kept)[0].content[1]).toEqual({ archived_attachment: 1, original_type: "input_image" })
-  expect(kept.slice(1)).toEqual(attached.slice(-10))
+  expect(kept.slice(1)).toEqual(attached.slice(attached.length - (kept.length - 1)))
   // OpenCode 把后台任务结果和系统通知也作为 user 消息注入；它们在原生部分时，
   // 仍要重复归档里那条人写的请求，而不是把通知当成当前任务。
   const notices = [{ role: "user", content: [{ type: "input_text", text: "修复入口相位错误并部署 原文" }] }]
@@ -109,7 +123,7 @@ test("切点越过最新用户请求时，在归档之前原样重复该请求�
     if (step === 30) notices.push({ role: "user", content: [{ type: "input_text", text: '<background-result kind="shell" id="sh_1" state="completed" command="dotnet run">ok</background-result>' }] })
   }
   const withNotice = packResponsesHistory(notices, undefined, 10)
-  expect(withNotice[0].content[1].text).toBe(CURRENT_REQUEST_HEADER + "修复入口相位错误并部署 原文" + "\n\nArchived history follows.\n")
+  expect(withNotice[0].content.at(-1).text).toBe(CURRENT_REQUEST_HEADER + "修复入口相位错误并部署 原文" + "\n\nArchived history follows.\n")
   expect(countResponsesModelTurns(withNotice)).toBeLessThanOrEqual(10)
   expect([...archivedItems(withNotice), ...withNotice.slice(1)]).toEqual(notices)
 })

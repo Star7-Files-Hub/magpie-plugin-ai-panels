@@ -31,7 +31,7 @@ import { dirname, join as joinPath } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { openBrowserSession } from "./browser.mjs"
-import { countResponsesModelTurns, packResponsesHistory } from "./history.mjs"
+import { countResponsesModelTurns, packResponsesHistory, REPACK_QUANTUM } from "./history.mjs"
 import { createTurnLimitCache, isTurnLimit, parseTurnFeedback, turnLimitScope } from "./turn-limits.mjs"
 import { inspectStreamTurnLimit } from "./stream-limits.mjs"
 import { MODELS, CLAUDE_OPUS_MODELS } from "./model-catalog.mjs"
@@ -91,6 +91,9 @@ const UA_PRESETS = {
 
 const DEFAULT_UA_KEY = "opencode"
 const DEFAULT_UA = UA_PRESETS[DEFAULT_UA_KEY]
+// GPT/Codex 模型要求使用当前 Codex CLI 身份。版本低于此值的入站 UA
+// 会被星驰网关的客户端校验拒绝。
+const CODEX_UA = "codex_cli_rs/0.178.0"
 
 function liveModelLimit(id) {
   const spec = CLAUDE_OPUS_MODELS[id]
@@ -670,6 +673,92 @@ function pickUserAgent(current, override) {
   return DEFAULT_UA
 }
 
+function requiresCodexClient(model) {
+  const id = String(model ?? "")
+    .trim()
+    .replace(/^xingchi\//i, "")
+    .replace(GROUP_MARK, "")
+    .toLowerCase()
+  return id.startsWith("gpt-") || id.startsWith("codex-")
+}
+
+function hasCurrentCodexUserAgent(userAgent) {
+  const versionPattern = /^codex_cli_rs\/(\d+)\.(\d+)\.(\d+)/i
+  const current = String(userAgent ?? "").match(versionPattern)
+  const minimum = CODEX_UA.match(versionPattern)
+  if (!current || !minimum) return false
+  for (let index = 1; index < current.length; index++) {
+    const difference = Number(current[index]) - Number(minimum[index])
+    if (difference !== 0) return difference > 0
+  }
+  return true
+}
+
+function requestUserAgent(model, current, override) {
+  if (!requiresCodexClient(model)) return pickUserAgent(current, override)
+  return hasCurrentCodexUserAgent(current) ? current : CODEX_UA
+}
+
+// 星驰会把客户端身份拒绝折成中文正文，正文中可能没有结构化的
+// client_not_allowed 字段；这些文案也必须触发一次常规 UA 回退。
+const CLIENT_REJECTION_MARKERS = [
+  "client_not_allowed",
+  "仅支持最新交互式官方编程客户端",
+  "编程客户端使用",
+  "missing_engine_fingerprint",
+  "codex_cli_only",
+]
+
+function looksLikeClientRejection(text) {
+  const value = String(text ?? "")
+  return value.length > 0 && CLIENT_REJECTION_MARKERS.some(marker => value.includes(marker))
+}
+
+// 宿主转发层常把连接在响应头前断开折成 reqwest 文案；这种情况没有收到
+// 上游输出，具备可重放条件时只补发一次。
+const TRANSPORT_FAILURE_MARKERS = [
+  "connection reset",
+  "connection closed",
+  "connection error",
+  "socket hang up",
+  "broken pipe",
+  "econnreset",
+  "econnaborted",
+  "sendrequest",
+]
+
+function transportFailure(error) {
+  if (["AbortError", "TimeoutError"].includes(error?.name)) return false
+  const text = `${error?.cause?.code ?? ""} ${error?.code ?? ""} ${error?.message ?? ""}`.toLowerCase()
+  return TRANSPORT_FAILURE_MARKERS.some(marker => text.includes(marker))
+}
+
+function isXingchiResponsesPost(input, init, baseUrl) {
+  try {
+    const url = new URL(input?.url ?? String(input))
+    const base = new URL(baseUrl)
+    const path = base.pathname.replace(/\/$/, "")
+    return url.origin === base.origin && url.pathname === `${path}/responses` &&
+      String(init?.method ?? input?.method ?? "GET").toUpperCase() === "POST"
+  } catch {
+    return false
+  }
+}
+
+function retryableXingchiRequest(input, init, baseUrl, body) {
+  if (!isXingchiResponsesPost(input, init, baseUrl)) return false
+  try {
+    const parsed = JSON.parse(body)
+    return /^gpt-/i.test(parsed?.model ?? "") &&
+      (typeof parsed.input === "string" || Array.isArray(parsed.input)) &&
+      (parsed.tools === undefined || Array.isArray(parsed.tools) &&
+        parsed.tools.every(tool => tool?.type === "function")) &&
+      !parsed.background
+  } catch {
+    return false
+  }
+}
+
 function itemText(item) {
   const content = item?.content
   if (typeof content === "string") return content
@@ -686,8 +775,12 @@ function itemText(item) {
   return ""
 }
 
+function normalizeRepackQuantum(value, fallback = REPACK_QUANTUM) {
+  return Number.isSafeInteger(value) && value > 0 ? Math.min(value, 60) : fallback
+}
+
 // 把 Responses 请求体改写成网关能接受的形式。
-function normalizeResponsesBody(text, { historyPacking = true, maxTurns, maxModelTurns } = {}) {
+function normalizeResponsesBody(text, { historyPacking = true, maxTurns, maxModelTurns, repackQuantum = REPACK_QUANTUM } = {}) {
   let body
   try {
     body = JSON.parse(text)
@@ -703,12 +796,12 @@ function normalizeResponsesBody(text, { historyPacking = true, maxTurns, maxMode
   if ("previous_response_id" in body) delete body.previous_response_id
   body.store = false
 
-  // GPT 推理档位：上游把 max 静默忽略，所以 max/ultra 落到 xhigh。
+  // 星驰 GPT Responses 接受 max，但拒绝 ultra；将 ultra 映射到 max。
   // Claude 支持自己的 effort，不套用 GPT 的降级和摘要规则。
   if (!isClaudeModel(body.model) && body.reasoning && typeof body.reasoning === "object") {
     const effort = String(body.reasoning.effort ?? "").toLowerCase()
     let next = body.reasoning
-    if (effort === "max" || effort === "ultra") next = { ...next, effort: "xhigh" }
+    if (effort === "ultra") next = { ...next, effort: "max" }
     // 明确要一次摘要（上游愿意转发时一定转发）
     if (next.summary === undefined) next = { ...next, summary: "auto" }
     body.reasoning = next
@@ -738,7 +831,7 @@ function normalizeResponsesBody(text, { historyPacking = true, maxTurns, maxMode
     }
   }
 
-  if (historyPacking) body.input = packResponsesHistory(body.input, maxTurns, maxModelTurns)
+  if (historyPacking) body.input = packResponsesHistory(body.input, maxTurns, maxModelTurns, repackQuantum)
   return JSON.stringify(body)
 }
 
@@ -753,7 +846,17 @@ function modelEntry(spec, id, toolCall = true) {
     tool_call: toolCall,
     modalities: { input: ["text"] },
     variants,
+    ...(spec.serviceTiers ? { serviceTiers: spec.serviceTiers } : {}),
   }
+}
+
+// Magpie 从 config 重建模型时可能丢掉 serviceTiers；回退到内置清单时补回。
+function fallbackModels(models) {
+  for (const [id, model] of Object.entries(models ?? {})) {
+    const tiers = MODELS[id]?.serviceTiers
+    if (tiers && model) model.serviceTiers ??= tiers
+  }
+  return models
 }
 
 // magpie 的 models 钩子读的是内部形状：推理能力在 capabilities 里，
@@ -804,7 +907,7 @@ async function probeToolSupport(baseUrl, key, model, ua, requestHeaders = {}) {
     const headers = new Headers({
       authorization: `Bearer ${key}`,
       "content-type": "application/json",
-      "user-agent": ua,
+      "user-agent": requestUserAgent(model, ua),
     })
     applyRequestHeaders(headers, requestHeaders)
     const res = await fetch(`${baseUrl}/responses`, {
@@ -1453,6 +1556,7 @@ export const _internal = {
   normalizeResponsesBody,
   pickUserAgent,
   resolveUserAgent,
+  normalizeRepackQuantum,
   uaToken,
   probeToolSupport,
   mapWithLimit,
@@ -1482,6 +1586,14 @@ export const _internal = {
   ALLOWED_UA_TOKENS,
   UA_PRESETS,
   DEFAULT_UA,
+  CODEX_UA,
+  requiresCodexClient,
+  hasCurrentCodexUserAgent,
+  requestUserAgent,
+  looksLikeClientRejection,
+  transportFailure,
+  retryableXingchiRequest,
+  fallbackModels,
 }
 
 async function createSitePlugin(input, options, preset) {
@@ -1519,6 +1631,7 @@ async function createSitePlugin(input, options, preset) {
   // Responses 可选预设 UA；Claude 请求沿用真实客户端发送的 UA。
   const userAgent = resolveUserAgent(options?.userAgent)
   const historyPacking = options?.historyPacking ?? site.gatewayCompatibility
+  const repackQuantum = normalizeRepackQuantum(options?.repackQuantum)
   const probeTools = options?.probeTools ?? site.gatewayCompatibility
   const turnLimits = createTurnLimitCache(magpieDir)
   const groupRoutes = new Map()
@@ -1536,7 +1649,7 @@ async function createSitePlugin(input, options, preset) {
     if (!packing.historyPacking) return text
     try {
       const parsed = JSON.parse(text)
-      const packed = packResponsesHistory(parsed.input, packing.maxTurns, packing.maxModelTurns)
+      const packed = packResponsesHistory(parsed.input, packing.maxTurns, packing.maxModelTurns, packing.repackQuantum ?? repackQuantum)
       return packed === parsed.input ? text : JSON.stringify({ ...parsed, input: packed })
     } catch { return text }
   }
@@ -2006,7 +2119,7 @@ async function createSitePlugin(input, options, preset) {
             let canPack = false
             const packingOptions = async () => {
               const [maxTurns, maxModelTurns] = await Promise.all([turnLimits.get(scope), turnLimits.get(modelScope)])
-              return { historyPacking, maxTurns, maxModelTurns }
+              return { historyPacking, maxTurns, maxModelTurns, repackQuantum }
             }
             if (body != null && !multipart) {
               const sourceBody = body
@@ -2087,14 +2200,16 @@ async function createSitePlugin(input, options, preset) {
               }
             }
             if (!customHeaders["user-agent"] && !claudeRequest && (site.gatewayCompatibility || userAgent)) {
-              headers.set("user-agent", pickUserAgent(headers.get("user-agent"), userAgent))
+              headers.set("user-agent", requestUserAgent(requestModel, headers.get("user-agent"), userAgent))
             }
             // fetch 不会像 Authorization 一样自动从跨域重定向移除 x-api-key。
             const redirect = credentialAllowed || headers.has("x-api-key") || Object.keys(customHeaders).length
               ? "manual"
               : init?.redirect
 
+            const signal = init?.signal ?? input?.signal
             let uaRetried = false
+            let transportRetried = false
             let turnRetried = false
             for (;;) {
               const sentHistory = scope ? JSON.parse(serialized).input : undefined
@@ -2108,12 +2223,46 @@ async function createSitePlugin(input, options, preset) {
                   ? Math.floor(Math.min(feedback.rejectedAt, sentModels) / 2) : Math.max(0, feedback.limit - 5)
                 await turnLimits.remember(modelScope, proposed, "model")
               }
-              const fetched = await fetch(input, { ...init, headers, body, redirect })
-              const canFallbackUa = site.gatewayCompatibility && !customHeaders["user-agent"] && !claudeRequest && fetched.status === 403 && replayable && !uaRetried &&
+              let fetched
+              try {
+                fetched = await fetch(input, { ...init, headers, body, redirect })
+              } catch (error) {
+                // 响应头之前的连接失败没有产生上游输出，星驰 Responses 请求可安全重发一次。
+                // 内置服务端工具和后台任务可能有副作用，保持单次发送。
+                const canRetryTransport = site.id === "xingchi" && site.gatewayCompatibility &&
+                  credentialAllowed && replayable && !transportRetried && !signal?.aborted &&
+                  transportFailure(error) && retryableXingchiRequest(input, init, baseUrl, serialized)
+                if (canRetryTransport) {
+                  transportRetried = true
+                  await delay(1200, undefined, signal ? { signal } : undefined)
+                  continue
+                }
+                throw error
+              }
+              const canFallbackUa = site.id === "xingchi" && site.gatewayCompatibility &&
+                !customHeaders["user-agent"] && !claudeRequest && !requiresCodexClient(requestModel) &&
+                fetched.status === 403 && replayable && !uaRetried &&
                 headers.get("user-agent") !== DEFAULT_UA
-              const inspected = scope || canFallbackUa ? await inspectStreamTurnLimit(fetched,
-                (_limit, feedback) => rememberFeedback(feedback), { peek: (historyPacking && !turnRetried && canPack) || canFallbackUa })
-                : { response: fetched }
+              let inspected
+              try {
+                inspected = scope || canFallbackUa
+                  ? await inspectStreamTurnLimit(fetched,
+                    (_limit, feedback) => rememberFeedback(feedback),
+                    { peek: (historyPacking && !turnRetried && canPack) || canFallbackUa })
+                  : { response: fetched }
+              } catch (error) {
+                // 预读阶段尚未向客户端交付输出；连接级断开仍可安全补发一次。
+                const canRetryTransport = site.id === "xingchi" && site.gatewayCompatibility &&
+                  credentialAllowed && replayable && !transportRetried && !signal?.aborted &&
+                  transportFailure(error) && retryableXingchiRequest(input, init, baseUrl, serialized)
+                if (canRetryTransport) {
+                  transportRetried = true
+                  if (fetched.body) await fetched.body.cancel().catch(() => {})
+                  await delay(1200, undefined, signal ? { signal } : undefined)
+                  continue
+                }
+                throw error
+              }
               const res = inspected.response
               let feedback = inspected.feedback
               let clientNotAllowed = inspected.errorCode === "client_not_allowed"
@@ -2123,7 +2272,7 @@ async function createSitePlugin(input, options, preset) {
                   (!res.ok || res.headers.get("content-type")?.includes("application/json"))) {
                 const peek = await res.clone().text()
                 // 两种网关拒绝各重试一次；不重试配额、网络或普通上游失败。
-                clientNotAllowed ||= peek.includes("client_not_allowed")
+                clientNotAllowed ||= looksLikeClientRejection(peek)
                 let error
                 try { error = JSON.parse(peek) } catch {}
                 if (!res.ok || error?.status !== "completed") feedback = parseTurnFeedback(error)
@@ -2165,14 +2314,15 @@ async function createSitePlugin(input, options, preset) {
       id: PROVIDER,
       async models(provider, { auth } = {}) {
         if (isFreegg) capFreeggModels(provider.models, site.contextLimit)
+        const modelFallback = () => site.id === "xingchi" ? fallbackModels(provider.models) : provider.models
         const key = apiKeyOf(auth)
-        if (!key) return provider.models
-        if (authMismatch(auth)) return provider.models
+        if (!key) return modelFallback()
+        if (authMismatch(auth)) return modelFallback()
         const ua = pickUserAgent(null, userAgent)
         if (site.panelKind === "ninek" || isFreegg) {
           const requestHeaders = gatewayRequestHeaders(auth, key, `${baseUrl}/models`, "GET")
           const rows = await listModelsForKey(key, ua, baseUrl, requestHeaders)
-          if (!rows.length) return provider.models
+          if (!rows.length) return modelFallback()
           const out = {}
           for (const row of rows) {
             const id = typeof row?.id === "string" ? row.id : ""
@@ -2319,12 +2469,12 @@ async function createSitePlugin(input, options, preset) {
             redirect: "error",
             signal: AbortSignal.timeout(15000),
           })
-          if (!res.ok) return provider.models
+          if (!res.ok) return modelFallback()
           const body = await res.json()
-          if (!Array.isArray(body?.data)) return provider.models
+          if (!Array.isArray(body?.data)) return modelFallback()
           data = body.data
         } catch {
-          return provider.models
+          return modelFallback()
         }
 
         const out = {}

@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative } from "node:path"
 import { XingchiPlugin, _internal } from "../index.mjs"
-import { CURRENT_REQUEST_HEADER, packResponsesHistory } from "../history.mjs"
+import { packResponsesHistory } from "../history.mjs"
 import { createTurnLimitCache, turnLimitScope, TURN_LIMIT_TTL_MS } from "../turn-limits.mjs"
 
 const base = "https://api.xingchiapi.com/v1"
@@ -35,8 +35,8 @@ function toolConversation(turns) {
 }
 
 function reconstruct(input) {
-  const text = input[0].content[1].text
-  return [...JSON.parse(text.startsWith(CURRENT_REQUEST_HEADER) ? input[0].content[2].text : text), ...input.slice(1)]
+  const text = input[0].content.find(part => typeof part?.text === "string" && part.text.startsWith("[")).text
+  return [...JSON.parse(text), ...input.slice(1)]
 }
 
 async function loader(options = {}, account = auth, directory) {
@@ -317,6 +317,8 @@ test("无法安全减少轮数及上限为 1 时保持原文，不重复发送�
 })
 
 test.each([true, false])("UA 回退与轮次重试分别只执行一次，UA 先拒绝=%s", async uaFirst => {
+  // UA 回退只适用于非 GPT 模型；GPT/Codex 请求必须保留 Codex 身份。
+  const fallbackModel = "vendor-chat"
   const sent = []
   await withFetch((_url, init, body) => {
     const ua = new Headers(init.headers).get("user-agent")
@@ -328,7 +330,7 @@ test.each([true, false])("UA 回退与轮次重试分别只执行一次，UA 先
     if (!ua.startsWith("opencode/")) return uaError()
     return Response.json({ output: [] })
   }, async () => {
-    expect((await send(await loader({ userAgent: "claude" }), 21)).status).toBe(200)
+    expect((await send(await loader({ userAgent: "claude" }), 21, { model: fallbackModel })).status).toBe(200)
     expect(sent.map(item => item.users)).toEqual(uaFirst ? [21, 21, 16] : [21, 16, 16])
     expect(sent).toHaveLength(3)
     expect(sent.at(-1).ua).toStartWith("opencode/")

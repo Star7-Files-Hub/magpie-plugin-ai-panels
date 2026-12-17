@@ -37,6 +37,11 @@ const {
   ensureGroupKeys,
   UA_PRESETS,
   DEFAULT_UA,
+  CODEX_UA,
+  requiresCodexClient,
+  hasCurrentCodexUserAgent,
+  requestUserAgent,
+  fallbackModels,
 } = _internal
 
 test("uaToken 只取斜杠前的客户端名", () => {
@@ -57,6 +62,17 @@ test("白名单内的 UA 保留，其余替换成默认客户端", () => {
 test("显式配置的 UA 优先", () => {
   expect(pickUserAgent("claude-cli/2.0.0", "omp/18.22.2")).toBe("omp/18.22.2")
   expect(pickUserAgent("Bun/1.4.2", "omp/18.22.2")).toBe("omp/18.22.2")
+})
+
+test("GPT/Codex 模型使用当前 Codex 身份，非 GPT 模型继续使用常规 UA", () => {
+  expect(requiresCodexClient("xingchi/gpt-6.3-astra-g4")).toBe(true)
+  expect(requiresCodexClient("codex-auto-review")).toBe(true)
+  expect(requiresCodexClient("claude-opus-5-5")).toBe(false)
+  expect(requestUserAgent("gpt-6.3-astra", "codex_cli_rs/0.177.4", "claude-cli/2.1.327")).toBe(CODEX_UA)
+  expect(requestUserAgent("gpt-6.3-astra", "codex_cli_rs/0.178.0 (Windows)", "claude-cli/2.1.327")).toBe("codex_cli_rs/0.178.0 (Windows)")
+  expect(requestUserAgent("claude-opus-5-5", "Bun/1.4.2", "claude-cli/2.1.327")).toBe("claude-cli/2.1.327")
+  expect(hasCurrentCodexUserAgent("codex_cli_rs/0.178.1")).toBe(true)
+  expect(hasCurrentCodexUserAgent("codex_cli_rs/0.177.9")).toBe(false)
 })
 
 test("UA 预设名解析成真实客户端的 UA", () => {
@@ -124,25 +140,50 @@ test("非法 JSON 原样返回", () => {
   expect(normalizeResponsesBody("not json")).toBe("not json")
 })
 
-test("max/ultra 落到 xhigh（上游只认 high 和 xhigh）", () => {
+test("max 原样发送，ultra 映射到上游接受的 max", () => {
   const max = JSON.parse(
     normalizeResponsesBody(JSON.stringify({ model: "gpt-6.1-sol", input: "hi", reasoning: { effort: "max" } })),
   )
-  expect(max.reasoning.effort).toBe("xhigh")
+  expect(max.reasoning.effort).toBe("max")
   expect(max.reasoning.summary).toBe("auto")
 
   const ultra = JSON.parse(
     normalizeResponsesBody(JSON.stringify({ model: "gpt-6.1-sol", input: "hi", reasoning: { effort: "ultra" } })),
   )
-  expect(ultra.reasoning.effort).toBe("xhigh")
+  expect(ultra.reasoning.effort).toBe("max")
 
   // low/medium/high 保持原样
-  for (const e of ["low", "medium", "high", "xhigh"]) {
+  for (const e of ["low", "medium", "high", "xhigh", "max"]) {
     const out = JSON.parse(
       normalizeResponsesBody(JSON.stringify({ model: "gpt-6.1-sol", input: "hi", reasoning: { effort: e } })),
     )
     expect(out.reasoning.effort).toBe(e)
   }
+})
+
+test("GPT-6.3 Astra 暴露 persistent 和 priority service tier", async () => {
+  const plugin = await XingchiPlugin({ client: {} }, {})
+  const config = {}
+  await plugin.config(config)
+  const entry = config.provider.xingchi.models["gpt-6.3-astra"]
+  expect(Object.keys(entry.variants)).toEqual(["low", "medium", "high", "xhigh", "max", "persistent"])
+  expect(entry.serviceTiers).toEqual(["priority"])
+  const body = JSON.parse(normalizeResponsesBody(JSON.stringify({
+    model: "gpt-6.3-astra", input: "ping", service_tier: "priority", reasoning: { effort: "max" },
+  })))
+  expect(body.service_tier).toBe("priority")
+  expect(body.reasoning.effort).toBe("max")
+})
+
+test("模型列表失败时回退清单保留 Astra service tier", () => {
+  const models = {
+    "gpt-6.3-astra": { id: "gpt-6.3-astra", limit: { context: 512000 } },
+    "gpt-6.1-sol": { id: "gpt-6.1-sol" },
+  }
+  expect(fallbackModels(models)).toBe(models)
+  expect(models["gpt-6.3-astra"].serviceTiers).toEqual(["priority"])
+  expect(models["gpt-6.3-astra"].limit).toEqual({ context: 512000 })
+  expect(models["gpt-6.1-sol"].serviceTiers).toBeUndefined()
 })
 
 test.each(["claude-opus-4-8", "claude-opus-5-g6", "claude-opus-5-5"])("Claude Responses 保留 max，不套 GPT 档位降级（%s）", (model) => {
