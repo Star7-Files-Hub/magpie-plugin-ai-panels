@@ -54,7 +54,7 @@ test("主入口注册八个供应商，预设可选，旧顶层站点选项只�
     expect(hooks.auth.icon).toBe(SITE_PRESETS[id].icon)
     expect(hooks.auth.icon).toMatch(/^data:image\/(?:svg\+xml|png);base64,[A-Za-z0-9+/=]+$/)
     expect(hooks.provider.id).toBe(id)
-    expect(hooks.auth.methods).toHaveLength(id === "freegg" || id === "nbapi" ? 1 : 3)
+    expect(hooks.auth.methods).toHaveLength(id === "freegg" ? 1 : 3)
     expect(typeof hooks.auth.checkin).toBe(id === "freegg" || id === "nbapi" ? "undefined" : "function")
     expect(hooks.auth.options).toEqual([])
   }
@@ -80,20 +80,22 @@ test("主入口注册八个供应商，预设可选，旧顶层站点选项只�
   expect(resolveSitePreset("freegg")).toMatchObject({ baseUrl: "https://freegg.app/v1", contextLimit: 180_000 })
   expect(resolveSitePreset("nbapi")).toMatchObject({
     baseUrl: "https://nbapi.moyuhut.top/v1", panelBaseUrl: "https://nbapi.moyuhut.top",
-    panelKind: "newapi", apiKeyOnly: true, checkin: false,
+    panelKind: "newapi", checkin: false,
   })
   expect(resolveSitePreset("ninek", { sites: { ninek: { baseUrl: "https://ninek.example.test/api/v1" } } }).panelBaseUrl).toBe("https://ninek.example.test")
   expect(() => resolveSitePreset("omniai", { presets: ["omnai"] })).toThrow()
   expect(() => resolveSitePreset("omniai", { sites: { omniai: { baseUrl: "https://user:password@example.test" } } })).toThrow()
 })
 
-test("NBAPI 仅使用 API key，模型列表和通用用量走网关，不注册签到", async () => {
+test("NBAPI 支持面板登录和 API key，模型列表与用量走网关，不注册签到", async () => {
   const hooks = await plugins.NbapiPlugin({}, {})
-  expect(hooks.auth.methods).toHaveLength(1)
-  expect(hooks.auth.methods[0].type).toBe("api")
+  expect(hooks.auth.methods).toHaveLength(3)
+  expect(hooks.auth.methods.map(method => method.type)).toEqual(["oauth", "api", "api"])
+  expect(hooks.auth.methods[0].label).toContain("面板会话")
+  expect(hooks.auth.methods[2].label).toContain("面板会话")
   expect(hooks.auth.checkin).toBeUndefined()
-  expect(hooks.auth.refresh).toBeUndefined()
-  const saved = hooks.auth.methods[0].authorize({ apiKey: "fixture-nbapi-key" })
+  expect(typeof hooks.auth.refresh).toBe("function")
+  const saved = hooks.auth.methods[1].authorize({ apiKey: "fixture-nbapi-key" })
   expect(saved.metadata).toMatchObject({ sitePreset: "nbapi", baseUrl: "https://nbapi.moyuhut.top/v1" })
   const auth = { ...saved, type: "api" }
   await mockFetch(call => {
@@ -107,6 +109,30 @@ test("NBAPI 仅使用 API key，模型列表和通用用量走网关，不注册
     expect(models["fixture-model"].api.url).toBe("https://nbapi.moyuhut.top/v1")
     expect((await hooks.auth.usage(async () => auth)).balance).toBe("7.00 USD")
     expect(calls.map(call => call.url.pathname)).toEqual(["/v1/models", "/v1/usage"])
+  })
+  await mockFetch(call => {
+    if (call.url.pathname === "/api/v1/auth/me") return Response.json({ code: 0, data: { email: "nbapi@example.test" } })
+    if (call.url.pathname === "/api/v1/keys") return Response.json({ code: 0, data: { items: [{ id: 1, key: "fixture-panel-key", group_id: 3, status: "active" }] } })
+    if (call.url.pathname === "/api/v1/groups/available") return Response.json({ code: 0, data: [{ id: 3 }] })
+    if (call.url.pathname === "/v1/models") {
+      expect(call.headers.get("authorization")).toBe("Bearer fixture-panel-key")
+      return Response.json({ data: [{ id: "fixture-panel-model" }] })
+    }
+    throw Error("unexpected " + call.url.pathname)
+  }, async calls => {
+    const panel = await hooks.auth.methods[2].authorize({ accessToken: "fixture-panel-session" })
+    expect(panel.type).toBe("success")
+    expect(panel.key).toBe("fixture-panel-key")
+    expect(panel.accountId).toBe("nbapi@example.test")
+    expect(panel.metadata).toMatchObject({
+      sitePreset: "nbapi", accessToken: "fixture-panel-session",
+      groupKeys: { 3: "fixture-panel-key" },
+    })
+    const auth = { ...panel, type: "api", key: panel.key, panelToken: panel.metadata.accessToken }
+    const models = await hooks.provider.models({ models: {} }, { auth })
+    expect(models["fixture-panel-model"]).toBeDefined()
+    expect(calls.every(call => call.method === "GET")).toBe(true)
+    expect(calls.filter(call => call.url.pathname.startsWith("/api/v1/")).every(call => call.headers.get("authorization") === "Bearer fixture-panel-session")).toBe(true)
   })
 })
 

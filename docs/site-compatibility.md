@@ -1,6 +1,6 @@
 # 多站点 AI 面板：站点接口核对
 
-本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.13。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
+本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.14。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
 下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG 与 NBAPI 的适配范围。核对时未使用账号凭据，也未执行签到、邀请奖励领取或模型调用。
 
 ## OmniAI
@@ -200,4 +200,4 @@ Magpie 账号设置界面不提供已有账号 metadata 的任意 JSON 编辑入
 
 2026-12-18（北京时间）对 `https://nbapi.moyuhut.top/` 做了只读公开 GET 探测，未使用账号、API key 或 POST 请求。首页返回 NBAPI 单页应用；`/v1/models`、`/models` 和 `/v1/usage` 未带凭据时均返回 `401 API_KEY_REQUIRED`，响应明确支持 `Authorization: Bearer`、`x-api-key` 和 `x-goog-api-key`。`/api/status`、`/api/user/checkin`、`/api/v1/models` 和 `/api/usage/token/` 未发现可用接口。
 
-因此新增 `nbapi` 预设，网关地址为 `https://nbapi.moyuhut.top/v1`，使用 API key 登录；模型列表走 `GET /v1/models`，用量走通用 `GET /v1/usage`。当前公开证据不足以实现签到，预设明确关闭网页登录、网页令牌、刷新和 `auth.checkin`。站点首页公开 favicon 已随插件打包到 `icons/nbapi.png.base64`。
+因此新增 `nbapi` 预设，网关地址为 `https://nbapi.moyuhut.top/v1`。预设支持浏览器面板登录、网页令牌登录和 API key 登录；面板会话用于账号、分组、专属额度和会话续期，模型列表走 `GET /v1/models`，用量走通用 `GET /v1/usage`，必要时回退到面板 `/api/v1/auth/me`。当前公开证据不足以实现签到，预设只关闭 `auth.checkin`，不会关闭面板登录。后续接入签到接口时保留现有登录方式即可。站点首页公开 favicon 已随插件打包到 `icons/nbapi.png.base64`。

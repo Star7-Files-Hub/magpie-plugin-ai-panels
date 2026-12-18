@@ -1727,7 +1727,7 @@ async function createSitePlugin(input, options, preset) {
           // 点一下就能登录：起一个浏览器窗口让用户正常登录，
           // 插件用 CDP 把面板的会话令牌取回来。
           type: "oauth",
-          label: `${site.label} ${site.panelKind === "ninek" ? "GitHub / 浏览器登录" : "浏览器登录"}（可自动签到）`,
+          label: `${site.label} ${site.panelKind === "ninek" ? "GitHub / 浏览器登录" : "浏览器登录"}${site.checkin ? "（可自动签到）" : "（面板会话）"}`,
           authorize: () => browserAuthorize({ panelBase, userAgent, site }),
         }]),
         {
@@ -1775,7 +1775,7 @@ async function createSitePlugin(input, options, preset) {
           // 网页令牌方式：签到需要面板的 JWT，API key 干不了这事。
           // 面板登录被 Turnstile 守着，只能让用户从浏览器里复制令牌。
           type: "api",
-          label: `${site.label} 网页令牌（可自动签到）`,
+          label: `${site.label} 网页令牌${site.checkin ? "（可自动签到）" : "（面板会话）"}`,
           prompts: [
             {
               type: "password",
