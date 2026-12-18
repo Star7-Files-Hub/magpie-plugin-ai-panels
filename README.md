@@ -1,12 +1,12 @@
 # 多站点 AI 面板
 
-`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供七个独立的供应商预设。星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI 和 NineK 支持 Magpie 原生签到。FreeGG 使用 API key 登录，上下文窗口最多 180,000 token。原有 `xingchi` 账号与顶层选项继续兼容。
+`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供八个独立的供应商预设。星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI 和 NineK 支持 Magpie 原生签到；FreeGG 与 NBAPI 使用 API key 登录，其中 FreeGG 的上下文窗口最多 180,000 token。原有 `xingchi` 账号与顶层选项继续兼容。
 
 仓库：[Star7-Files-Hub/magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels)。
 基于 [2228293026/magpie-plugin-xingchi](https://github.com/2228293026/magpie-plugin-xingchi) 扩展，
 采用 [MIT License](LICENSE)，保留原有版权声明。
 
-## 站点预设（0.6.12）
+## 站点预设（0.6.13）
 
 | 预设 / 供应商 ID | 网关 | 每日签到方式 |
 | --- | --- | --- |
@@ -17,8 +17,9 @@
 | `yonghe` | `https://a.12300.top/v1` | `GET /api/checkin/status`，`POST /api/checkin` |
 | `ninek` | `https://ninek.eu.cc/api/v1` | `GET/POST /api/user/check-in`，使用网站会话 JWT |
 | `freegg` | `https://freegg.app/v1` | 仅支持 API key 登录，未接入签到 |
+| `nbapi` | `https://nbapi.moyuhut.top/v1` | 仅支持 API key 登录，未发现公开签到接口 |
 
-七个供应商的 Logo 随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，其余图标取自对应站点的公开资源。
+八个供应商的 Logo 随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，其余图标取自对应站点的公开资源。
 
 轻享 AI 的公开配置未填写 API Base，本预设按 Sub2API 的 `/v1` 约定提供默认值；尚未用该站 API key 验证模型请求。若你的账号显示不同地址，可在 `sites.qingxiang.baseUrl` 覆盖。
 
@@ -48,13 +49,14 @@ magpie plugin add "D:\Plugins\magpie-plugin-ai-panels"
 
 ### 添加账号
 
-安装后默认注册七个预设。若升级后没有看到 FreeGG，请检查插件选项中的 `presets` 数组。手动指定过该列表时，需要把 `"freegg"` 加入列表。已有账号可以继续使用。也可在终端选择相应供应商添加账号。
+安装后默认注册八个预设。若升级后没有看到 FreeGG 或 NBAPI，请检查插件选项中的 `presets` 数组。手动指定过该列表时，需要把 `"freegg"` 和 `"nbapi"` 加入列表。已有账号可以继续使用。也可在终端选择相应供应商添加账号。
 
 ```sh
 magpie plugin login qingxiang
 magpie plugin login yonghe
 magpie plugin login ninek
 magpie plugin login freegg
+magpie plugin login nbapi
 ```
 
 ### 从原星驰插件迁移
@@ -79,6 +81,10 @@ NineK 选择「GitHub / 浏览器登录」后，在 [NineK 登录页](https://ni
 ### FreeGG 登录与上下文窗口
 
 在 Magpie 中选择「FreeGG API key」，填入 [FreeGG](https://freegg.app/) 的模型密钥。插件通过 `GET /v1/models` 读取这把密钥可用的模型，通过 `GET /api/usage/token/` 查看额度。此预设不提供网页登录或签到开关。
+
+### NBAPI 登录
+
+在 Magpie 中选择「NBAPI API key」，填入 [NBAPI](https://nbapi.moyuhut.top/) 的模型密钥。插件通过 `GET /v1/models` 读取这把密钥可用的模型，并按通用网关接口 `GET /v1/usage` 读取用量。NBAPI 当前只注册 API key 登录，不提供网页登录、网页令牌、刷新或签到开关；公开探测未发现可验证的签到接口。
 
 仅 FreeGG 使用 **180,000 token** 的窗口上限。插件向 Magpie 提供模型配置和刷新模型列表时都会保留较小的有效窗口。例如，原为 1,050,000 的模型按 180,000 提供，原为 128,000 的仍为 128,000。插件不会截断请求正文。在 Magpie 中为单个模型或客户端（agent）手动设置的窗口可以覆盖插件值，请检查已有设置是否超过上限。
 
@@ -128,7 +134,7 @@ NineK 选择「GitHub / 浏览器登录」后，在 [NineK 登录页](https://ni
 
 ## 自动签到与自定义时间
 
-除 FreeGG 外，其余六站都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
+除 FreeGG 和 NBAPI 外，其余六站都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
 
 Magpie 负责显示开关、保存账号选择和安排签到时间。插件提供 `auth.checkin`，供 Magpie 按账号调用。如果整个签到区都没显示，先确认该站已有登录记录，且 Magpie 内置的「预热与签到」已启用。
 
@@ -169,7 +175,7 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 | `lottery` | 星驰自动抽奖与开盲盒，默认 `true`。仅星驰生效 |
 
 旧的顶层 `baseUrl`、`userAgent`、`historyPacking` 等站点选项只作用于星驰；
-同名 `sites.xingchi` 配置优先。顶层 `apiKeyHeaders` 和 `modelApiHeaders` 则供全部七个预设使用，
+同名 `sites.xingchi` 配置优先。顶层 `apiKeyHeaders` 和 `modelApiHeaders` 则供全部八个预设使用，
 分别按实际 API key、模型 ID 或 API 路径选择。Codex 自动续接仍是原有星驰功能，使用顶层开关。
 
 ## 按模型或 API 设置请求头
@@ -188,7 +194,7 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 
 「预设」提供 Codex CLI、Gemini CLI、OpenCode、Kilo Code、Cline、Roo Code 和 Cherry Studio 七组请求头，只补充缺少的字段或空值，保留已填写的值。选中预设不会立即写入配置。填写一条规则后点「保存」即可写入；多条规则可先点「暂存并继续添加」，最后统一保存。
 
-`models` 按完整模型 ID 匹配，`apis` 按请求路径匹配，可加 HTTP 方法。全局规则由七站共享，使用完整 URL 可以将路径规则限定到一个站点。
+`models` 按完整模型 ID 匹配，`apis` 按请求路径匹配，可加 HTTP 方法。全局规则由八站共享，使用完整 URL 可以将路径规则限定到一个站点。
 
 ```json
 {
@@ -248,7 +254,7 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 网页登录和签到请求使用网页令牌，不携带这些 API key 请求头。
 
 浏览器登录得到的 key、已有账号或其他分组 key，可以在上述本地编辑器选择“API 密钥”直接新增或修改。
-也可以在插件选项顶层指定，规则对七个预设都有效，只匹配实际使用的 key。
+也可以在插件选项顶层指定，规则对八个预设都有效，只匹配实际使用的 key。
 
 ```json
 {
@@ -345,7 +351,7 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 ### 浏览器登录（推荐）
 
 选「Xingchi 浏览器登录」后，插件会起一个独立的 Chrome / Edge 窗口并打开
-<https://xingchiapi.com/login>。你在那个窗口里正常登录（邮箱密码 + Turnstile，
+<https://xingchiapi.com/register?aff=Q7WG5PLSS9H5>。你在那个窗口里正常登录（邮箱密码 + Turnstile，
 或者 linux.do / GitHub 第三方登录都行），**登录完插件自动接手**，不用复制任何东西。
 
 插件做的是：给浏览器开一个调试端口，用 CDP 读页面里的

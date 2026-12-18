@@ -8,7 +8,7 @@ export const SITE_PRESETS = Object.freeze({
     icon: SITE_ICONS.xingchi,
     baseUrl: SITE_URLS.xingchi,
     panelBaseUrl: "https://api.xingchiapi.com",
-    loginUrl: "https://xingchiapi.com/login",
+    loginUrl: "https://xingchiapi.com/register?aff=Q7WG5PLSS9H5",
     checkin: "xingchi", lottery: true, gatewayCompatibility: true,
   }),
   openminds: Object.freeze({
@@ -60,16 +60,24 @@ export const SITE_PRESETS = Object.freeze({
     panelKind: "newapi", checkin: false, lottery: false, gatewayCompatibility: false,
     contextLimit: 180000,
   }),
+  nbapi: Object.freeze({
+    id: "nbapi", name: "NBAPI", label: "NBAPI",
+    icon: SITE_ICONS.nbapi,
+    baseUrl: SITE_URLS.nbapi,
+    panelBaseUrl: "https://nbapi.moyuhut.top",
+    loginUrl: "https://nbapi.moyuhut.top/login",
+    panelKind: "newapi", apiKeyOnly: true, checkin: false, lottery: false, gatewayCompatibility: false,
+  }),
 })
 
 // Accept retired entries from saved configurations without registering them.
 const RETIRED_PRESETS = new Set(["agentrouter"])
 
-function endpoint(value, label) {
+function endpoint(value, label, { allowSearch = false } = {}) {
   let url
   try { url = new URL(value) } catch { throw new TypeError(`${label} 必须是完整 URL`) }
-  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new TypeError(`${label} 必须是 HTTP(S) URL，不能包含账号密码、查询或片段`)
+  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (!allowSearch && url.search) || url.hash) {
+    throw new TypeError(`${label} 必须是 HTTP(S) URL，不能包含账号密码、${allowSearch ? "片段" : "查询或片段"}`)
   }
   return url.href.replace(/\/+$/, "")
 }
@@ -107,7 +115,7 @@ export function resolveSitePreset(id, options = {}) {
   const panelBaseUrl = endpoint(settings.panelBaseUrl ??
     (settings.baseUrl ? baseUrl.replace(preset.panelKind === "ninek" ? /\/api\/v1$/ : /\/v1$/, "") : preset.panelBaseUrl), `${id}.panelBaseUrl`)
   const loginUrl = endpoint(settings.loginUrl ??
-    (settings.baseUrl || settings.panelBaseUrl ? `${panelBaseUrl}/login` : preset.loginUrl), `${id}.loginUrl`)
+    (settings.baseUrl || settings.panelBaseUrl ? `${panelBaseUrl}/login` : preset.loginUrl), `${id}.loginUrl`, { allowSearch: true })
   return {
     ...preset, settings, baseUrl, panelBaseUrl, loginUrl,
     enabled: enabled.includes(id) && settings.enabled !== false,

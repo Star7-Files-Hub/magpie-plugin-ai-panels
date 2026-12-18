@@ -14,7 +14,7 @@ const factories = {
 }
 const checkinFactories = factories
 const legacyFactories = { ...factories, ninek: plugins.NineKPlugin }
-const allFactories = { ...legacyFactories, freegg: plugins.FreeGGPlugin }
+const allFactories = { ...legacyFactories, freegg: plugins.FreeGGPlugin, nbapi: plugins.NbapiPlugin }
 const until = new Date(Date.now() + 86400000).toISOString()
 const stateOf = id => id === "omniai"
   ? { enabled: true, checked_in: false, can_checkin: true, amount: "30.00", streak: 2, next_reset_at: until }
@@ -44,8 +44,8 @@ async function mockFetch(handler, run) {
   try { return await run(calls) } finally { globalThis.fetch = original }
 }
 
-test("主入口注册七个供应商，预设可选，旧顶层站点选项只作用于星驰", async () => {
-  expect(Object.values(plugins).filter(fn => typeof fn === "function")).toHaveLength(7)
+test("主入口注册八个供应商，预设可选，旧顶层站点选项只作用于星驰", async () => {
+  expect(Object.values(plugins).filter(fn => typeof fn === "function")).toHaveLength(8)
   const config = {}
   for (const [id, factory] of Object.entries(allFactories)) {
     const hooks = await factory({}, {})
@@ -54,11 +54,11 @@ test("主入口注册七个供应商，预设可选，旧顶层站点选项只�
     expect(hooks.auth.icon).toBe(SITE_PRESETS[id].icon)
     expect(hooks.auth.icon).toMatch(/^data:image\/(?:svg\+xml|png);base64,[A-Za-z0-9+/=]+$/)
     expect(hooks.provider.id).toBe(id)
-    expect(hooks.auth.methods).toHaveLength(id === "freegg" ? 1 : 3)
-    expect(typeof hooks.auth.checkin).toBe(id === "freegg" ? "undefined" : "function")
+    expect(hooks.auth.methods).toHaveLength(id === "freegg" || id === "nbapi" ? 1 : 3)
+    expect(typeof hooks.auth.checkin).toBe(id === "freegg" || id === "nbapi" ? "undefined" : "function")
     expect(hooks.auth.options).toEqual([])
   }
-  expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg"])
+  expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi"])
   expect(new Set(Object.values(SITE_PRESETS).map(site => site.icon)).size).toBeGreaterThan(1)
   const existingProvider = { name: "用户自定义的轻享名称", api: "https://custom.example.test/v1" }
   const existingConfig = { provider: { qingxiang: existingProvider } }
@@ -78,9 +78,36 @@ test("主入口注册七个供应商，预设可选，旧顶层站点选项只�
   expect(resolveSitePreset("ninek").baseUrl).toBe("https://ninek.eu.cc/api/v1")
   expect(resolveSitePreset("ninek").panelKind).toBe("ninek")
   expect(resolveSitePreset("freegg")).toMatchObject({ baseUrl: "https://freegg.app/v1", contextLimit: 180_000 })
+  expect(resolveSitePreset("nbapi")).toMatchObject({
+    baseUrl: "https://nbapi.moyuhut.top/v1", panelBaseUrl: "https://nbapi.moyuhut.top",
+    panelKind: "newapi", apiKeyOnly: true, checkin: false,
+  })
   expect(resolveSitePreset("ninek", { sites: { ninek: { baseUrl: "https://ninek.example.test/api/v1" } } }).panelBaseUrl).toBe("https://ninek.example.test")
   expect(() => resolveSitePreset("omniai", { presets: ["omnai"] })).toThrow()
   expect(() => resolveSitePreset("omniai", { sites: { omniai: { baseUrl: "https://user:password@example.test" } } })).toThrow()
+})
+
+test("NBAPI 仅使用 API key，模型列表和通用用量走网关，不注册签到", async () => {
+  const hooks = await plugins.NbapiPlugin({}, {})
+  expect(hooks.auth.methods).toHaveLength(1)
+  expect(hooks.auth.methods[0].type).toBe("api")
+  expect(hooks.auth.checkin).toBeUndefined()
+  expect(hooks.auth.refresh).toBeUndefined()
+  const saved = hooks.auth.methods[0].authorize({ apiKey: "fixture-nbapi-key" })
+  expect(saved.metadata).toMatchObject({ sitePreset: "nbapi", baseUrl: "https://nbapi.moyuhut.top/v1" })
+  const auth = { ...saved, type: "api" }
+  await mockFetch(call => {
+    expect(call.url.origin).toBe("https://nbapi.moyuhut.top")
+    expect(call.headers.get("authorization")).toBe("Bearer " + auth.key)
+    if (call.url.pathname === "/v1/models") return Response.json({ data: [{ id: "fixture-model" }] })
+    if (call.url.pathname === "/v1/usage") return Response.json({ balance: 7 })
+    throw Error("unexpected " + call.url.pathname)
+  }, async calls => {
+    const models = await hooks.provider.models({ models: {} }, { auth })
+    expect(models["fixture-model"].api.url).toBe("https://nbapi.moyuhut.top/v1")
+    expect((await hooks.auth.usage(async () => auth)).balance).toBe("7.00 USD")
+    expect(calls.map(call => call.url.pathname)).toEqual(["/v1/models", "/v1/usage"])
+  })
 })
 
 test("移除 AgentRouter 导出、预设和图标后，旧配置仍能加载六站并保留账号和请求头", async () => {
@@ -252,7 +279,10 @@ test("自定义地址同步到浏览器登录、面板与网关，显式登录 U
   expect(site.baseUrl).toBe("https://gateway.test/v1")
   expect(site.panelBaseUrl).toBe("https://gateway.test")
   expect(site.loginUrl).toBe("https://gateway.test/login")
-  expect(resolveSitePreset("xingchi").loginUrl).toBe("https://xingchiapi.com/login")
+  expect(resolveSitePreset("xingchi").loginUrl).toBe("https://xingchiapi.com/register?aff=Q7WG5PLSS9H5")
+  expect(resolveSitePreset("xingchi", { sites: { xingchi: { loginUrl: "https://login.test/register?aff=fixture" } } }).loginUrl).toBe("https://login.test/register?aff=fixture")
+  expect(() => resolveSitePreset("xingchi", { sites: { xingchi: { loginUrl: "https://login.test/register#fragment" } } })).toThrow()
+  expect(() => resolveSitePreset("xingchi", { sites: { xingchi: { baseUrl: "https://gateway.test/v1?query=1" } } })).toThrow()
   expect(resolveSitePreset("omniai", { sites: { omniai: { panelBaseUrl: "https://panel.test", loginUrl: "https://login.test/login" } } }).loginUrl).toBe("https://login.test/login")
 })
 

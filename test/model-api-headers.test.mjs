@@ -10,6 +10,7 @@ const providers = {
   yonghe: plugins.YonghePlugin,
   ninek: plugins.NineKPlugin,
   freegg: plugins.FreeGGPlugin,
+  nbapi: plugins.NbapiPlugin,
 }
 
 async function mockFetch(handler, run) {
@@ -295,7 +296,7 @@ test("绝对 URL API 规则在不同 origin 间只应用于配置的主机", asy
   })
 })
 
-test("七个 provider 的 API key 登录都提供规则输入并保存，非法配置先失败", async () => {
+test("八个 provider 的 API key 登录都提供规则输入并保存，非法配置先失败", async () => {
   const serialized = JSON.stringify({
     apis: { "POST /v1/responses": { "X-Route": "per-model-api" } },
     models: { "fixture-model": { "X-Model": "per-model" } },

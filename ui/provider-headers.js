@@ -396,7 +396,8 @@
     qingxiang: "https://gogo.aiqingxiang.xyz/v1",
     yonghe: "https://a.12300.top/v1",
     ninek: "https://ninek.eu.cc/api/v1",
-    freegg: "https://freegg.app/v1"
+    freegg: "https://freegg.app/v1",
+    nbapi: "https://nbapi.moyuhut.top/v1"
   });
 
   // ui/target-choices.mjs

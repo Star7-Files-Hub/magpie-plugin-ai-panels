@@ -18,4 +18,5 @@ export const SITE_ICONS = Object.freeze({
   yonghe: bundledIcon("yonghe.png.base64", "image/png"),
   ninek: bundledIcon("ninek.png.base64", "image/png"),
   freegg: bundledIcon("freegg.png.base64", "image/png"),
+  nbapi: bundledIcon("nbapi.png.base64", "image/png"),
 })

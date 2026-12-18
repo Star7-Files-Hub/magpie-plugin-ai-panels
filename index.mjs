@@ -1602,6 +1602,7 @@ async function createSitePlugin(input, options, preset) {
   options = site.settings
   const PROVIDER = site.id
   const isFreegg = site.id === "freegg"
+  const isApiKeyOnly = isFreegg || site.apiKeyOnly === true
   // magpie 的配置目录：分组缓存放在那里，插件目录不能放（见 GROUPS_FILE 那段）。
   const magpieDir = String(input?.directory ?? input?.worktree ?? "").trim()
   const baseUrl = site.baseUrl
@@ -1722,7 +1723,7 @@ async function createSitePlugin(input, options, preset) {
       icon: site.icon,
       options: checkinOptions,
       methods: [
-        ...(isFreegg ? [] : [{
+        ...(isApiKeyOnly ? [] : [{
           // 点一下就能登录：起一个浏览器窗口让用户正常登录，
           // 插件用 CDP 把面板的会话令牌取回来。
           type: "oauth",
@@ -1770,7 +1771,7 @@ async function createSitePlugin(input, options, preset) {
             }
           },
         },
-        ...(isFreegg ? [] : [{
+        ...(isApiKeyOnly ? [] : [{
           // 网页令牌方式：签到需要面板的 JWT，API key 干不了这事。
           // 面板登录被 Turnstile 守着，只能让用户从浏览器里复制令牌。
           type: "api",
@@ -2056,7 +2057,7 @@ async function createSitePlugin(input, options, preset) {
       } : {}),
       // magpie 自己的钩子：账号的会话快过期时由 magpie 调，续期后写回账号。
       // 面板令牌过期不影响网关请求，但签到要用，所以两者都要保住。
-      ...(site.panelKind === "ninek" || isFreegg ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
+      ...(site.panelKind === "ninek" || isApiKeyOnly ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
         if (authMismatch(auth)) return {}
         const refreshToken = refreshTokenOf(auth)
         if (!refreshToken) return {}
@@ -2319,7 +2320,7 @@ async function createSitePlugin(input, options, preset) {
         if (!key) return modelFallback()
         if (authMismatch(auth)) return modelFallback()
         const ua = pickUserAgent(null, userAgent)
-        if (site.panelKind === "ninek" || isFreegg) {
+        if (site.panelKind === "ninek" || isApiKeyOnly) {
           const requestHeaders = gatewayRequestHeaders(auth, key, `${baseUrl}/models`, "GET")
           const rows = await listModelsForKey(key, ua, baseUrl, requestHeaders)
           if (!rows.length) return modelFallback()
@@ -2541,3 +2542,4 @@ export const QingxiangPlugin = (input, options) => createSitePlugin(input, optio
 export const YonghePlugin = (input, options) => createSitePlugin(input, options, "yonghe")
 export const NineKPlugin = (input, options) => createSitePlugin(input, options, "ninek")
 export const FreeGGPlugin = (input, options) => createSitePlugin(input, options, "freegg")
+export const NbapiPlugin = (input, options) => createSitePlugin(input, options, "nbapi")

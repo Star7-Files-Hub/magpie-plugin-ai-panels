@@ -1,7 +1,7 @@
 # 多站点 AI 面板：站点接口核对
 
-本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.12。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
-下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG 的适配范围。核对时未使用账号凭据，也未执行签到、邀请奖励领取或模型调用。
+本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.13。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
+下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG 与 NBAPI 的适配范围。核对时未使用账号凭据，也未执行签到、邀请奖励领取或模型调用。
 
 ## OmniAI
 
@@ -34,7 +34,7 @@
 
 ## 星驰
 
-星驰适配基于原插件 [`0.5.0` 的签到回调](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1696)。浏览器登录页为 `https://xingchiapi.com/login`，签到接口为 `GET/POST /api/v1/user/checkin`。
+星驰适配基于原插件 [`0.5.0` 的签到回调](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1696)。浏览器登录页为 `https://xingchiapi.com/register?aff=Q7WG5PLSS9H5`，签到接口为 `GET/POST /api/v1/user/checkin`。
 
 原插件 `0.5.0` 在[刷新用量时调用 `tickLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1679)。`0.5.1` 在签到成功或确认当天已签后还会调用 [`drainLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1864) 处理积累的抽奖票和盲盒。
 
@@ -131,20 +131,20 @@ OpenMinds、OmniAI、轻享 AI 与雍和 AI 的公开前端属于 Sub2API 面板
 受保护页面的回退、跨源拒绝、拒绝时诊断、恢复与取消；本次未用真实账号验证 Chrome 对该站的实际
 CDP 行为。
 
-七个 `auth.icon` 以资源文件随包携带，运行时不请求第三方图床。星驰使用
+八个 `auth.icon` 以资源文件随包携带，运行时不请求第三方图床。星驰使用
 `https://xingchiapi.com/logo.svg`；OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，替换此前与星驰
 内容相同的 `https://sub.omniai.cc/logo.svg`。OpenMinds 的 PNG、轻享的 SVG、雍和的
 PNG 从相应首页公开配置中的内嵌 Logo 提取；
-NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 使用站点的 PNG 图标。
+NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 和 NBAPI 使用各自站点的 PNG 图标。
 各站图标分别绑定到供应商自身的 `auth.icon`，仅用于识别相应站点，权利归各自权利人所有。
 
-现有离线测试涵盖七站网关路由、六站签到、账号隔离、Sub2API 令牌续期、NineK 网站会话与模型 key 分离、金额与连续天数、重复签到、错误响应、
+现有离线测试涵盖八站网关路由、六站签到、账号隔离、Sub2API 令牌续期、NineK 网站会话与模型 key 分离、金额与连续天数、重复签到、错误响应、
 API key 请求头、模型来源、分组和缓存隔离。真实账号的完整登录、领取和模型调用仍需
 用户在相应供应商登录后验证，公开接口核对不能证明账号相关操作一定成功。
 
 ## Magpie 原生签到
 
-除 FreeGG 外，其余六个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
+除 FreeGG 和 NBAPI 外，其余六个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
 
 | Magpie 原生入口 | 作用 |
 | --- | --- |
@@ -177,7 +177,7 @@ API key 请求头、模型来源、分组和缓存隔离。真实账号的完整
 
 ## 按 API 密钥、模型或 API 路径设置请求头
 
-七个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
+八个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
 
 0.6.11 的内嵌面板和本地编辑器均可下拉选择「模型 ID」和「API 路径」。选择「自定义…」可补充列表外的匹配值；0.6.12 同步加入 `gpt-6.3-astra` 的 `persistent` 思考档位和 `priority` 服务档位。
 
@@ -195,3 +195,9 @@ Magpie 账号设置界面不提供已有账号 metadata 的任意 JSON 编辑入
 保存后的规则在宿主重新读取插件配置时生效。上游 `internal/plugin/store.go` 的 `hostPart` 将普通 provider 插件 options 纳入共享插件宿主状态，`checkList` 在配置变化后将宿主标记为过期；这可能触发自动重载，因此建议在没有进行模型请求时保存。尚未通过真实网关验证本机二进制的自动重载时机；若未自动更新，可在空闲时重新打开 Magpie。`magpie plugin list --json` 的 `loaded` 只说明配置对应的插件加载记录，不能证明当前运行的网关进程已经采用新代码或规则。
 
 请求头规则解析的 Bun 离线测试覆盖实际 key、路径、方法、绝对 URL 主机隔离、精确模型 ID、非法头拒绝和优先级。编辑器的 Node 离线测试使用临时 `plugins.json`，覆盖 key 规则新增、修改、重命名和删除，以及模型/API 保存、备份、保留其他配置、并发冲突、非法请求头和 loopback 绑定；没有请求供应商网关。
+
+## NBAPI（`nbapi`）
+
+2026-12-18（北京时间）对 `https://nbapi.moyuhut.top/` 做了只读公开 GET 探测，未使用账号、API key 或 POST 请求。首页返回 NBAPI 单页应用；`/v1/models`、`/models` 和 `/v1/usage` 未带凭据时均返回 `401 API_KEY_REQUIRED`，响应明确支持 `Authorization: Bearer`、`x-api-key` 和 `x-goog-api-key`。`/api/status`、`/api/user/checkin`、`/api/v1/models` 和 `/api/usage/token/` 未发现可用接口。
+
+因此新增 `nbapi` 预设，网关地址为 `https://nbapi.moyuhut.top/v1`，使用 API key 登录；模型列表走 `GET /v1/models`，用量走通用 `GET /v1/usage`。当前公开证据不足以实现签到，预设明确关闭网页登录、网页令牌、刷新和 `auth.checkin`。站点首页公开 favicon 已随插件打包到 `icons/nbapi.png.base64`。

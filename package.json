@@ -1,7 +1,7 @@
 {
   "name": "magpie-plugin-ai-panels",
-  "version": "0.6.12",
-  "description": "Magpie 多站点 AI 面板，支持 FreeGG 的 180k 上下文窗口、六站原生签到和按模型、API 路径或密钥设置请求头",
+  "version": "0.6.13",
+  "description": "Magpie 多站点 AI 面板，支持 NBAPI、FreeGG、六站原生签到和按模型、API 路径或密钥设置请求头",
   "type": "module",
   "main": "./index.mjs",
   "scripts": {
@@ -50,6 +50,7 @@
     "yonghe",
     "ninek",
     "freegg",
+    "nbapi",
     "multi-site",
     "provider",
     "checkin",
@@ -68,8 +69,8 @@
     "icon": "https://raw.githubusercontent.com/Star7-Files-Hub/magpie-plugin-ai-panels/main/icon.svg",
     "name": "多站点 AI 面板",
     "summary": {
-      "en": "Seven providers. Choose a model ID or API path from a list, or set headers by API key. Six providers support Magpie’s daily check-ins. FreeGG uses API keys only and reports context windows up to 180k tokens.",
-      "zh": "星驰、OpenMinds、OmniAI、轻享、雍和与 NineK 支持 Magpie 原生签到。FreeGG 仅支持 API 密钥登录，上下文窗口最多 180k。七站均可下拉选择模型 ID 或 API 路径设置请求头，也可按密钥设置。"
+      "en": "Eight providers. Choose a model ID or API path from a list, or set headers by API key. Six providers support Magpie’s daily check-ins. FreeGG uses API keys only and reports context windows up to 180k tokens; NBAPI is API-key-only.",
+      "zh": "星驰、OpenMinds、OmniAI、轻享、雍和与 NineK 支持 Magpie 原生签到。FreeGG 和 NBAPI 仅支持 API 密钥登录，FreeGG 上下文窗口最多 180k。八站均可下拉选择模型 ID 或 API 路径设置请求头，也可按密钥设置。"
     },
     "maxConcurrency": 4,
     "permissions": ["usage:day"],
@@ -92,7 +93,8 @@
         "qingxiang",
         "yonghe",
         "ninek",
-        "freegg"
+        "freegg",
+        "nbapi"
       ],
       "sites": {},
       "historyPacking": true,
