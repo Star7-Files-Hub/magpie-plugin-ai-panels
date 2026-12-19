@@ -1,6 +1,6 @@
 # 多站点 AI 面板：站点接口核对
 
-本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.15。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
+本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.16。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
 下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG 与 NBAPI 的适配范围。核对时未使用账号凭据，也未执行签到、邀请奖励领取或模型调用。
 
 ## OmniAI
@@ -204,4 +204,4 @@ Magpie 账号设置界面不提供已有账号 metadata 的任意 JSON 编辑入
 
 2026-12-18（北京时间）再次只读获取首页静态资源，发现 `/checkin` 每日签到页面和 `DailyCheckinView-z1S6-U8d.js` 已公开。主前端将该路由标为 `requiresAuth: true`。`user-BWnry0vc.js` 调用 `GET /user/daily-checkin` 和 `POST /user/daily-checkin/claim`，API 基址为 `/api/v1`；请求拦截器从 `localStorage.auth_token` 设置 Bearer 令牌，并对 `/user/` 路径设置 `X-User-UI-Request: 1`。状态页面读取 `checked_in`、`min_reward`、`max_reward`、`next_reset_at`、`balance`；领取页面读取 `claimed`、`reward`。
 
-公开规则文案为：每个用户每天签到一次；奖励为随机 5–20 整数额度并实时计入余额；每日 00:00（北京时间）重置。状态接口的未授权只读 GET 返回 401，因此真实账号的 JSON 样例和领取响应未在线验证。本插件对签到状态请求使用 `timezone=Asia/Shanghai` 查询参数和 `X-User-UI-Request: 1`，依公开前端结构先检查 `checked_in`，仅在其为 `false` 时发送领取请求；领取结果要求 `claimed: true` 且 `reward` 为 5–20 的整数，否则不报告到账，结果不明确时只复查状态，不重发领取。未使用账号、Cookie 或 API key；没有发送领取 POST。
+公开规则文案为：每个用户每天签到一次；奖励为随机 5–20 整数额度并实时计入余额；每日 00:00（北京时间）重置。状态接口的未授权只读 GET 返回 401，因此真实账号的 JSON 样例和领取响应未在线验证。本插件对签到状态请求使用 `timezone=Asia/Shanghai` 查询参数和 `X-User-UI-Request: 1`，依公开前端结构先检查 `checked_in`，仅在其为 `false` 时发送领取请求；领取结果要求 `claimed: true` 且 `reward` 为 5–20 的整数，否则不报告到账，结果不明确时只复查状态，不重发领取。领取连接或响应体读取中断后也按不确定结果处理：只发送状态 GET 复查，确认 `checked_in: true` 才返回已完成，不猜测奖励额度；状态 GET 遇连接级错误最多补试一次。未使用账号、Cookie 或 API key；没有发送领取 POST。

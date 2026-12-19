@@ -385,7 +385,7 @@ test("NBAPI 签到只发带网页令牌的状态和领取请求，状态查询�
   })
 })
 
-test("NBAPI 已签到时不领取，claimed=false 不报告额度", async () => {
+test("NBAPI 已签到时不领取，claimed=false 只复查状态且不报告额度", async () => {
   await withFetch(call => {
     if (call.method === "GET") return responseOf(nbapiState({ checked_in: true }))
     throw Error("已签到不可发送领取")
@@ -393,12 +393,13 @@ test("NBAPI 已签到时不领取，claimed=false 不报告额度", async () => 
     expect((await performCheckin({ site: nbapiSite, token: "panel-session" })).outcome).toBe("done")
     expect(calls.map(call => call.method)).toEqual(["GET"])
   })
+  let reads = 0
   await withFetch(call => responseOf(call.method === "POST"
-    ? { claimed: false, reward: 0 } : nbapiState()), async calls => {
+    ? { claimed: false, reward: 0 } : nbapiState({ checked_in: reads++ > 0 })), async calls => {
     const result = await performCheckin({ site: nbapiSite, token: "panel-session" })
     expect(result.outcome).toBe("done")
     expect(result.credit).toBeUndefined()
-    expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
   })
 })
 

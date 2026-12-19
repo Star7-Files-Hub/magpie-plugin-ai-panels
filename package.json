@@ -1,6 +1,6 @@
 {
   "name": "magpie-plugin-ai-panels",
-  "version": "0.6.15",
+  "version": "0.6.16",
   "description": "Magpie 多站点 AI 面板，支持 NBAPI、FreeGG、七站原生签到和按模型、API 路径或密钥设置请求头",
   "type": "module",
   "main": "./index.mjs",

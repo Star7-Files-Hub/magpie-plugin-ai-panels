@@ -1689,8 +1689,8 @@ async function createSitePlugin(input, options, preset) {
       let activeToken = token
       const result = await performCheckin({
         site, token, ua,
-        refresh: async () => {
-          const renewed = await refreshPanelSession(panelBase, refreshTokenOf(auth), ua)
+        refresh: async signal => {
+          const renewed = await refreshPanelSession(panelBase, refreshTokenOf(auth), ua, signal)
           if (!renewed) return ""
           await persistPanelSession(input, auth, renewed, PROVIDER)
           activeToken = renewed.accessToken

@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises"
+
 export const CHECKIN_PATHS = Object.freeze({
   xingchi: { status: "/api/v1/user/checkin", claim: "/api/v1/user/checkin" },
   openminds: { status: "/claim/api/status", claim: "/claim/api/daily" },
@@ -26,6 +28,18 @@ function count(value) {
 
 function additionalAdapter(adapter) {
   return adapter === "qingxiang" || adapter === "yonghe"
+}
+
+function connectionFailure(error) {
+  if ([error?.name, error?.cause?.name].some(name => name === "AbortError" || name === "TimeoutError")) return false
+  const details = `${error?.code ?? ""} ${error?.message ?? ""} ${error?.cause?.code ?? ""} ${error?.cause?.message ?? ""}`
+  return /\b(?:ECONNRESET|ECONNABORTED|EPIPE|UND_ERR_SOCKET)\b|socket hang up|connection (?:reset|closed)|socket connection was closed/i.test(details)
+}
+
+function requestFailure(error) {
+  const message = String(error?.message ?? error)
+  const code = error?.code ?? error?.cause?.code
+  return typeof code === "string" && !message.includes(code) ? `${code}: ${message}` : message
 }
 
 function nextMidnight() {
@@ -101,19 +115,32 @@ export async function checkinRequest(adapter, panelBase, action, { token, ua, si
   if (adapter === "yonghe" || adapter === "qingxiang" && action === "claim") headers.set("content-type", "application/json")
   const url = new URL(path, panelBase)
   if (adapter === "nbapi" && action === "status") url.searchParams.set("timezone", "Asia/Shanghai")
-  const response = await fetch(url, {
-    method: action === "claim" ? "POST" : "GET", headers,
-    redirect: "error", signal: signal ?? AbortSignal.timeout(10000),
-  })
-  let body
-  try { body = await response.json() } catch {}
-  const object = body && typeof body === "object" && !Array.isArray(body)
-  const data = object && Object.hasOwn(body, "data") ? body.data : body
-  return {
-    ok: response.ok && !!object && (body.code === undefined || body.code === 0) && !body.error && body.success !== false,
-    status: response.status, data,
-    reason: body?.reason,
-    message: typeof body?.message === "string" ? body.message : typeof body?.error === "string" ? body.error : `HTTP ${response.status}`,
+  const requestSignal = signal ?? AbortSignal.timeout(10000)
+  for (let attempt = 0; ; attempt++) {
+    requestSignal.throwIfAborted()
+    try {
+      const response = await fetch(url, {
+        method: action === "claim" ? "POST" : "GET", headers,
+        redirect: "error", signal: requestSignal,
+      })
+      let body
+      try { body = await response.json() } catch (error) {
+        if (adapter === "nbapi" && (connectionFailure(error) || requestSignal.aborted || error?.name === "AbortError" || error?.name === "TimeoutError")) throw error
+      }
+      const object = body && typeof body === "object" && !Array.isArray(body)
+      const data = object && Object.hasOwn(body, "data") ? body.data : body
+      return {
+        ok: response.ok && !!object && (body.code === undefined || body.code === 0) && !body.error && body.success !== false,
+        status: response.status, data,
+        reason: body?.reason,
+        message: typeof body?.message === "string" ? body.message : typeof body?.error === "string" ? body.error : `HTTP ${response.status}`,
+      }
+    } catch (error) {
+      // A lost claim response may already have credited the account. Only reads
+      // can be repeated here; the caller verifies uncertain writes separately.
+      if (adapter !== "nbapi" || action !== "status" || attempt > 0 || requestSignal.aborted || !connectionFailure(error)) throw error
+      await delay(300, undefined, { signal: requestSignal })
+    }
   }
 }
 
@@ -130,6 +157,8 @@ export function checkinWindow(adapter, data) {
 }
 
 export async function performCheckin({ site, token, ua, refresh, signal }) {
+  if (site.checkin === "nbapi") signal ??= AbortSignal.timeout(15000)
+  let phase = "读取签到状态"
   let refreshed = false
   const request = async action => {
     signal?.throwIfAborted()
@@ -137,7 +166,7 @@ export async function performCheckin({ site, token, ua, refresh, signal }) {
     if (result.status === 401 && !refreshed) {
       signal?.throwIfAborted()
       refreshed = true
-      const nextToken = await refresh?.()
+      const nextToken = await refresh?.(signal)
       signal?.throwIfAborted()
       if (typeof nextToken !== "string" || !nextToken.trim()) return result
       token = nextToken
@@ -162,37 +191,50 @@ export async function performCheckin({ site, token, ua, refresh, signal }) {
     if (state.done) return { ...common, outcome: "done", message: "今天已经领取过每日额度" }
     if (!state.canClaim) return { ...common, outcome: "ineligible", message: "当前没有可领取额度" }
 
-    const claim = await request("claim")
-    if (claim.status === 401) return expired()
+    phase = "提交签到领取"
+    let claim, interrupted
+    try { claim = await request("claim") } catch (error) {
+      if (site.checkin !== "nbapi" || signal?.aborted || !connectionFailure(error)) throw error
+      interrupted = error
+    }
+    if (claim?.status === 401) return expired()
     if (site.checkin === "qingxiang" && claim.ok && claim.data?.already_checked_in === true) {
       return { ...common, outcome: "done", message: "今天已经签到过了" }
     }
-    if (site.checkin === "nbapi" && claim.ok && claim.data?.claimed === false) {
-      return { ...common, outcome: "done", message: "今天已经签到过了" }
-    }
-    if (claim.reason === "CHECKIN_ALREADY_CLAIMED" || site.checkin === "omniai" && claim.status === 409) {
+    if (claim?.reason === "CHECKIN_ALREADY_CLAIMED" || site.checkin === "omniai" && claim.status === 409) {
       return { ...common, outcome: "done", message: "今天已经签过到了" }
     }
     const rawAmount = site.checkin === "qingxiang" ? claim.data?.reward_amount
-      : site.checkin === "nbapi" ? claim.data?.reward : claim.data?.amount
+      : site.checkin === "nbapi" ? claim?.data?.reward : claim.data?.amount
     const amount = additionalAdapter(site.checkin) ? nonnegative(rawAmount)
       : site.checkin === "nbapi" ? count(rawAmount) : numeric(rawAmount)
-    const flagValid = site.checkin === "nbapi" ? claim.data?.claimed === true
+    const flagValid = site.checkin === "nbapi" ? claim?.data?.claimed === true
       : site.checkin !== "qingxiang" || claim.data?.already_checked_in === undefined ||
         typeof claim.data.already_checked_in === "boolean"
     const amountValid = site.checkin !== "nbapi" || amount >= 5 && amount <= 20
-    if (claim.ok && flagValid && amount !== undefined && amountValid) {
+    if (claim?.ok && flagValid && amount !== undefined && amountValid) {
       const rawStreak = site.checkin === "qingxiang" ? claim.data?.current_streak : claim.data?.streak ?? claim.data?.status?.total_count
       const streak = (additionalAdapter(site.checkin) ? count(rawStreak) : numeric(rawStreak)) ?? state.streak
       const until = nextReset(site.checkin, claim.data?.status) ?? nextReset(site.checkin, claim.data) ?? state.until
       return { ...checkinDetails({ until, streak }), outcome: "claimed", credit: amount, message: `签到成功，获得 ${amount} 额度` }
     }
     // 返回不明确时只复查状态，避免重复发送领取请求。
-    const after = await request("status")
+    phase = "复查签到状态"
+    let after
+    try { after = await request("status") } catch (error) {
+      if (site.checkin !== "nbapi") throw error
+      return { outcome: "failed", message: `领取结果尚未确认；复查签到状态失败：${requestFailure(error)}；未重复发送领取请求` }
+    }
     const checked = after.ok && normalizeCheckinStatus(site.checkin, after.data)
     if (checked?.done) return { ...checkinDetails(checked), outcome: "done", message: "今天已经领取过每日额度" }
+    if (site.checkin === "nbapi") return {
+      outcome: "failed",
+      message: interrupted
+        ? `领取连接中断：${requestFailure(interrupted)}；领取结果尚未确认，未重复发送领取请求`
+        : `领取结果尚未确认：${claim.ok ? "状态未确认已签到" : claim.message}；未重复发送领取请求`,
+    }
     return { outcome: "failed", message: `签到失败：${claim.ok ? "领取结果格式异常" : claim.message}` }
   } catch (error) {
-    return { outcome: "failed", message: `签到请求失败：${String(error?.message ?? error)}` }
+    return { outcome: "failed", message: `${site.checkin === "nbapi" ? phase : "签到请求"}失败：${requestFailure(error)}` }
   }
 }
