@@ -4,6 +4,7 @@ export const CHECKIN_PATHS = Object.freeze({
   omniai: { status: "/api/checkin/status", claim: "/api/checkin" },
   qingxiang: { status: "/api/v1/check-in/status", claim: "/api/v1/check-in" },
   yonghe: { status: "/api/checkin/status", claim: "/api/checkin" },
+  nbapi: { status: "/api/v1/user/daily-checkin", claim: "/api/v1/user/daily-checkin/claim" },
 })
 
 function numeric(value) {
@@ -33,7 +34,7 @@ function nextMidnight() {
 }
 
 function nextReset(adapter, data) {
-  const value = adapter === "omniai" ? data?.next_reset_at : data?.next_claim_at
+  const value = adapter === "omniai" || adapter === "nbapi" ? data?.next_reset_at : data?.next_claim_at
   // Magpie uses until to suppress early rechecks. Require an explicit future
   // timestamp with a timezone, not a date interpreted in the machine's zone.
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return
@@ -46,7 +47,18 @@ function checkinDetails({ until, streak }) {
 
 export function normalizeCheckinStatus(adapter, data) {
   if (!Object.hasOwn(CHECKIN_PATHS, adapter)) return null
-  if (!data || typeof data !== "object" || Array.isArray(data) || typeof data.enabled !== "boolean") return null
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null
+  if (adapter === "nbapi") {
+    if (typeof data.checked_in !== "boolean") return null
+    const minAmount = data.min_reward === undefined ? 5 : count(data.min_reward)
+    const maxAmount = data.max_reward === undefined ? 20 : count(data.max_reward)
+    if (minAmount === undefined || maxAmount === undefined || minAmount < 5 || maxAmount > 20 || minAmount > maxAmount) return null
+    return {
+      enabled: true, done: data.checked_in, canClaim: !data.checked_in,
+      minAmount, maxAmount, until: nextReset(adapter, data),
+    }
+  }
+  if (typeof data.enabled !== "boolean") return null
   const checked = adapter === "omniai" ? data.checked_in
     : adapter === "qingxiang" ? data.checked_in_today
       : adapter === "yonghe" ? data.checked
@@ -82,8 +94,14 @@ export async function checkinRequest(adapter, panelBase, action, { token, ua, si
   if (!path) throw new TypeError("未知签到接口")
   const headers = new Headers({ accept: "application/json", authorization: `Bearer ${token}` })
   if (ua) headers.set("user-agent", ua)
+  if (adapter === "nbapi") {
+    headers.set("x-user-ui-request", "1")
+    headers.set("content-type", "application/json")
+  }
   if (adapter === "yonghe" || adapter === "qingxiang" && action === "claim") headers.set("content-type", "application/json")
-  const response = await fetch(`${panelBase}${path}`, {
+  const url = new URL(path, panelBase)
+  if (adapter === "nbapi" && action === "status") url.searchParams.set("timezone", "Asia/Shanghai")
+  const response = await fetch(url, {
     method: action === "claim" ? "POST" : "GET", headers,
     redirect: "error", signal: signal ?? AbortSignal.timeout(10000),
   })
@@ -105,6 +123,7 @@ export function checkinWindow(adapter, data) {
   const name = adapter === "openminds" ? "每日领取" : "每日签到"
   const display = !state.enabled ? "当前未开放"
     : state.done ? `今日已领取${state.streak !== undefined ? ` · ${adapter === "omniai" || additionalAdapter(adapter) ? "连续" : "累计"} ${state.streak} 天` : ""}`
+      : adapter === "nbapi" ? `今日可签到 · 随机 ${state.minAmount}–${state.maxAmount} 额度`
       : !state.canClaim ? "当前没有可领取额度"
         : `今日可领取${state.amount !== undefined ? ` · ${state.amount} 额度` : ""}`
   return { name, display, resetsAt: state.until ?? nextMidnight(), aside: true }
@@ -148,14 +167,21 @@ export async function performCheckin({ site, token, ua, refresh, signal }) {
     if (site.checkin === "qingxiang" && claim.ok && claim.data?.already_checked_in === true) {
       return { ...common, outcome: "done", message: "今天已经签到过了" }
     }
+    if (site.checkin === "nbapi" && claim.ok && claim.data?.claimed === false) {
+      return { ...common, outcome: "done", message: "今天已经签到过了" }
+    }
     if (claim.reason === "CHECKIN_ALREADY_CLAIMED" || site.checkin === "omniai" && claim.status === 409) {
       return { ...common, outcome: "done", message: "今天已经签过到了" }
     }
-    const rawAmount = site.checkin === "qingxiang" ? claim.data?.reward_amount : claim.data?.amount
-    const amount = additionalAdapter(site.checkin) ? nonnegative(rawAmount) : numeric(rawAmount)
-    const flagValid = site.checkin !== "qingxiang" || claim.data?.already_checked_in === undefined ||
-      typeof claim.data.already_checked_in === "boolean"
-    if (claim.ok && flagValid && amount !== undefined) {
+    const rawAmount = site.checkin === "qingxiang" ? claim.data?.reward_amount
+      : site.checkin === "nbapi" ? claim.data?.reward : claim.data?.amount
+    const amount = additionalAdapter(site.checkin) ? nonnegative(rawAmount)
+      : site.checkin === "nbapi" ? count(rawAmount) : numeric(rawAmount)
+    const flagValid = site.checkin === "nbapi" ? claim.data?.claimed === true
+      : site.checkin !== "qingxiang" || claim.data?.already_checked_in === undefined ||
+        typeof claim.data.already_checked_in === "boolean"
+    const amountValid = site.checkin !== "nbapi" || amount >= 5 && amount <= 20
+    if (claim.ok && flagValid && amount !== undefined && amountValid) {
       const rawStreak = site.checkin === "qingxiang" ? claim.data?.current_streak : claim.data?.streak ?? claim.data?.status?.total_count
       const streak = (additionalAdapter(site.checkin) ? count(rawStreak) : numeric(rawStreak)) ?? state.streak
       const until = nextReset(site.checkin, claim.data?.status) ?? nextReset(site.checkin, claim.data) ?? state.until

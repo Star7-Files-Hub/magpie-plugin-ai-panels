@@ -1,6 +1,6 @@
 # 多站点 AI 面板：站点接口核对
 
-本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.14。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
+本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.15。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
 下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG 与 NBAPI 的适配范围。核对时未使用账号凭据，也未执行签到、邀请奖励领取或模型调用。
 
 ## OmniAI
@@ -138,17 +138,17 @@ PNG 从相应首页公开配置中的内嵌 Logo 提取；
 NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 和 NBAPI 使用各自站点的 PNG 图标。
 各站图标分别绑定到供应商自身的 `auth.icon`，仅用于识别相应站点，权利归各自权利人所有。
 
-现有离线测试涵盖八站网关路由、六站签到、账号隔离、Sub2API 令牌续期、NineK 网站会话与模型 key 分离、金额与连续天数、重复签到、错误响应、
+现有离线测试涵盖八站网关路由、七站签到、账号隔离、Sub2API 令牌续期、NineK 网站会话与模型 key 分离、金额与连续天数、重复签到、错误响应、
 API key 请求头、模型来源、分组和缓存隔离。真实账号的完整登录、领取和模型调用仍需
 用户在相应供应商登录后验证，公开接口核对不能证明账号相关操作一定成功。
 
 ## Magpie 原生签到
 
-除 FreeGG 和 NBAPI 外，其余六个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
+除 FreeGG 外，其余七个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
 
 | Magpie 原生入口 | 作用 |
 | --- | --- |
-| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。六站默认关闭，各站独立。 |
+| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。七站默认关闭，各站独立。 |
 | 「高级 → 路由 → 签到」中的账号开关 | Magpie 只列出勾选「使用」的账号。原版 `v0.1.6343` 在同站有至少两个这样的账号时显示「关闭 / 开启」。通过 `settings/checkin-account` 保存到 `checkinOff`，按供应商和登录账号标识区分。关闭总开关仍保留账号选择。[兼容补丁](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels/blob/main/compat/README.md) 补齐单账号开关，并修复同名卡片的设置定位。 |
 | 「用量」页该站的「立即签到」 | 通过 `usage/plugin-checkin` 处理该站待签账号，跳过排除的账号。 |
 | 供应商编辑页账号行或「高级 → 路由 → 签到」中的单账号签到 | 通过 `usage/checkin-account` 指定一个账号。即使该账号被排除在自动签到之外，也可在编辑页中单独手动签到。操作不改变每日开关。 |
@@ -200,4 +200,8 @@ Magpie 账号设置界面不提供已有账号 metadata 的任意 JSON 编辑入
 
 2026-12-18（北京时间）对 `https://nbapi.moyuhut.top/` 做了只读公开 GET 探测，未使用账号、API key 或 POST 请求。首页返回 NBAPI 单页应用；`/v1/models`、`/models` 和 `/v1/usage` 未带凭据时均返回 `401 API_KEY_REQUIRED`，响应明确支持 `Authorization: Bearer`、`x-api-key` 和 `x-goog-api-key`。`/api/status`、`/api/user/checkin`、`/api/v1/models` 和 `/api/usage/token/` 未发现可用接口。
 
-因此新增 `nbapi` 预设，网关地址为 `https://nbapi.moyuhut.top/v1`。预设支持浏览器面板登录、网页令牌登录和 API key 登录；面板会话用于账号、分组、专属额度和会话续期，模型列表走 `GET /v1/models`，用量走通用 `GET /v1/usage`，必要时回退到面板 `/api/v1/auth/me`。当前公开证据不足以实现签到，预设只关闭 `auth.checkin`，不会关闭面板登录。后续接入签到接口时保留现有登录方式即可。站点首页公开 favicon 已随插件打包到 `icons/nbapi.png.base64`。
+因此新增 `nbapi` 预设，网关地址为 `https://nbapi.moyuhut.top/v1`。预设支持浏览器面板登录、网页令牌登录和 API key 登录；面板会话用于账号、分组、专属额度、会话续期和签到。模型列表走 `GET /v1/models`，用量走通用 `GET /v1/usage`，必要时回退到面板 `/api/v1/auth/me`。站点首页公开 favicon 已随插件打包到 `icons/nbapi.png.base64`。
+
+2026-12-18（北京时间）再次只读获取首页静态资源，发现 `/checkin` 每日签到页面和 `DailyCheckinView-z1S6-U8d.js` 已公开。主前端将该路由标为 `requiresAuth: true`。`user-BWnry0vc.js` 调用 `GET /user/daily-checkin` 和 `POST /user/daily-checkin/claim`，API 基址为 `/api/v1`；请求拦截器从 `localStorage.auth_token` 设置 Bearer 令牌，并对 `/user/` 路径设置 `X-User-UI-Request: 1`。状态页面读取 `checked_in`、`min_reward`、`max_reward`、`next_reset_at`、`balance`；领取页面读取 `claimed`、`reward`。
+
+公开规则文案为：每个用户每天签到一次；奖励为随机 5–20 整数额度并实时计入余额；每日 00:00（北京时间）重置。状态接口的未授权只读 GET 返回 401，因此真实账号的 JSON 样例和领取响应未在线验证。本插件对签到状态请求使用 `timezone=Asia/Shanghai` 查询参数和 `X-User-UI-Request: 1`，依公开前端结构先检查 `checked_in`，仅在其为 `false` 时发送领取请求；领取结果要求 `claimed: true` 且 `reward` 为 5–20 的整数，否则不报告到账，结果不明确时只复查状态，不重发领取。未使用账号、Cookie 或 API key；没有发送领取 POST。

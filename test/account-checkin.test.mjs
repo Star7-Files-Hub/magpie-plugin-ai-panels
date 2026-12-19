@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
-import { OmniAIPlugin, OpenMindsPlugin, QingxiangPlugin, XingchiPlugin, YonghePlugin } from "../index.mjs"
+import { NbapiPlugin, OmniAIPlugin, OpenMindsPlugin, QingxiangPlugin, XingchiPlugin, YonghePlugin } from "../index.mjs"
 import { CHECKIN_PATHS } from "../site-checkin.mjs"
 
-const factories = { xingchi: XingchiPlugin, openminds: OpenMindsPlugin, omniai: OmniAIPlugin, qingxiang: QingxiangPlugin, yonghe: YonghePlugin }
+const factories = { xingchi: XingchiPlugin, openminds: OpenMindsPlugin, omniai: OmniAIPlugin, qingxiang: QingxiangPlugin, yonghe: YonghePlugin, nbapi: NbapiPlugin }
 const restore = { id: "restore-magpie-checkin" }
 
 const authOf = (id, slot, enabled) => ({
@@ -18,6 +18,7 @@ function state(id, done = false) {
   if (id === "omniai") return { enabled: true, checked_in: done, can_checkin: !done, amount: 5, streak: 2 }
   if (id === "qingxiang") return { enabled: true, checked_in_today: done, today_reward: 5, current_streak: 2 }
   if (id === "yonghe") return { enabled: true, checked: done, today_amount: 5, streak: 2 }
+  if (id === "nbapi") return { checked_in: done, min_reward: 5, max_reward: 20 }
   return { enabled: true, claimed_today: done, available: 5, amount: 5, total_count: 2 }
 }
 
@@ -78,7 +79,8 @@ for (const [id, factory] of Object.entries(factories)) {
       if (call.method === "POST") {
         expect(call.url.pathname).toBe(CHECKIN_PATHS[id].claim)
         claimed = true
-        return Response.json({ code: 0, data: id === "qingxiang" ? { reward_amount: 5 } : { amount: 5 } })
+        return Response.json({ code: 0, data: id === "qingxiang" ? { reward_amount: 5 }
+          : id === "nbapi" ? { claimed: true, reward: 5 } : { amount: 5 } })
       }
       expect(call.url.pathname).toBe(CHECKIN_PATHS[id].status)
       await Promise.resolve()

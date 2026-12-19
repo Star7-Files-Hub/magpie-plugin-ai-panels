@@ -66,7 +66,7 @@ export const SITE_PRESETS = Object.freeze({
     baseUrl: SITE_URLS.nbapi,
     panelBaseUrl: "https://nbapi.moyuhut.top",
     loginUrl: "https://nbapi.moyuhut.top/login",
-    panelKind: "newapi", checkin: false, lottery: false, gatewayCompatibility: false,
+    panelKind: "newapi", checkin: "nbapi", lottery: false, gatewayCompatibility: false,
   }),
 })
 

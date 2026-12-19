@@ -12,7 +12,7 @@ const factories = {
   xingchi: plugins.XingchiPlugin, openminds: plugins.OpenMindsPlugin, omniai: plugins.OmniAIPlugin,
   qingxiang: plugins.QingxiangPlugin, yonghe: plugins.YonghePlugin,
 }
-const checkinFactories = factories
+const checkinFactories = { ...factories, nbapi: plugins.NbapiPlugin }
 const legacyFactories = { ...factories, ninek: plugins.NineKPlugin }
 const allFactories = { ...legacyFactories, freegg: plugins.FreeGGPlugin, nbapi: plugins.NbapiPlugin }
 const until = new Date(Date.now() + 86400000).toISOString()
@@ -20,15 +20,18 @@ const stateOf = id => id === "omniai"
   ? { enabled: true, checked_in: false, can_checkin: true, amount: "30.00", streak: 2, next_reset_at: until }
   : id === "openminds" ? { enabled: true, claimed_today: false, available: 30 }
     : id === "qingxiang" ? { enabled: true, checked_in_today: false, today_reward: 30, current_streak: 2 }
-      : id === "yonghe" ? { enabled: true, checked: false, today_amount: 30, streak: 2, month_total: 30 }
+        : id === "yonghe" ? { enabled: true, checked: false, today_amount: 30, streak: 2, month_total: 30 }
+          : id === "nbapi" ? { checked_in: false, min_reward: 5, max_reward: 20, next_reset_at: until }
         : { enabled: true, claimed_today: false, amount: 30, total_count: 2, next_claim_at: until }
 const wrap = (id, data) => Response.json(id === "openminds" || id === "yonghe" ? data : { code: 0, data })
 const doneStateOf = id => id === "omniai" ? { ...stateOf(id), checked_in: true }
   : id === "qingxiang" ? { ...stateOf(id), checked_in_today: true }
     : id === "yonghe" ? { ...stateOf(id), checked: true }
+      : id === "nbapi" ? { ...stateOf(id), checked_in: true }
       : { ...stateOf(id), claimed_today: true }
 const claimOf = id => id === "qingxiang" ? { reward_amount: 30, current_streak: 3 }
   : id === "yonghe" ? { amount: 30, streak: 3, month_total: 33, balance: 60 }
+    : id === "nbapi" ? { claimed: true, reward: 10 }
     : { amount: 30, streak: 3, status: { total_count: 3 } }
 const authOf = (id, metadata = {}) => ({ type: "api", key: `fixture-${id}`, accountId: "same@example.test",
   metadata: { panelToken: `session-${id}`, refreshToken: "refresh-1", ...metadata } })
@@ -55,7 +58,7 @@ test("主入口注册八个供应商，预设可选，旧顶层站点选项只�
     expect(hooks.auth.icon).toMatch(/^data:image\/(?:svg\+xml|png);base64,[A-Za-z0-9+/=]+$/)
     expect(hooks.provider.id).toBe(id)
     expect(hooks.auth.methods).toHaveLength(id === "freegg" ? 1 : 3)
-    expect(typeof hooks.auth.checkin).toBe(id === "freegg" || id === "nbapi" ? "undefined" : "function")
+    expect(typeof hooks.auth.checkin).toBe(id === "freegg" ? "undefined" : "function")
     expect(hooks.auth.options).toEqual([])
   }
   expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi"])
@@ -80,20 +83,20 @@ test("主入口注册八个供应商，预设可选，旧顶层站点选项只�
   expect(resolveSitePreset("freegg")).toMatchObject({ baseUrl: "https://freegg.app/v1", contextLimit: 180_000 })
   expect(resolveSitePreset("nbapi")).toMatchObject({
     baseUrl: "https://nbapi.moyuhut.top/v1", panelBaseUrl: "https://nbapi.moyuhut.top",
-    panelKind: "newapi", checkin: false,
+    panelKind: "newapi", checkin: "nbapi",
   })
   expect(resolveSitePreset("ninek", { sites: { ninek: { baseUrl: "https://ninek.example.test/api/v1" } } }).panelBaseUrl).toBe("https://ninek.example.test")
   expect(() => resolveSitePreset("omniai", { presets: ["omnai"] })).toThrow()
   expect(() => resolveSitePreset("omniai", { sites: { omniai: { baseUrl: "https://user:password@example.test" } } })).toThrow()
 })
 
-test("NBAPI 支持面板登录和 API key，模型列表与用量走网关，不注册签到", async () => {
+test("NBAPI 支持面板登录、API key 和 Magpie 原生签到", async () => {
   const hooks = await plugins.NbapiPlugin({}, {})
   expect(hooks.auth.methods).toHaveLength(3)
   expect(hooks.auth.methods.map(method => method.type)).toEqual(["oauth", "api", "api"])
-  expect(hooks.auth.methods[0].label).toContain("面板会话")
-  expect(hooks.auth.methods[2].label).toContain("面板会话")
-  expect(hooks.auth.checkin).toBeUndefined()
+  expect(hooks.auth.methods[0].label).toContain("可自动签到")
+  expect(hooks.auth.methods[2].label).toContain("可自动签到")
+  expect(typeof hooks.auth.checkin).toBe("function")
   expect(typeof hooks.auth.refresh).toBe("function")
   const saved = hooks.auth.methods[1].authorize({ apiKey: "fixture-nbapi-key" })
   expect(saved.metadata).toMatchObject({ sitePreset: "nbapi", baseUrl: "https://nbapi.moyuhut.top/v1" })
@@ -321,27 +324,33 @@ for (const [id, factory] of Object.entries(checkinFactories)) {
       expect(call.headers.get("authorization")).toBe(`Bearer session-${id}`)
       expect(call.headers.has("x-secret")).toBe(false)
       expect(call.init.redirect).toBe("error")
+      if (id === "nbapi") {
+        expect(call.headers.get("x-user-ui-request")).toBe("1")
+        expect(call.headers.get("content-type")).toBe("application/json")
+        expect(call.init.body).toBeUndefined()
+        expect(call.url.searchParams.get("timezone")).toBe(call.method === "GET" ? "Asia/Shanghai" : null)
+      }
       return call.method === "POST" ? wrap(id, claimOf(id)) : wrap(id, stateOf(id))
     }, async calls => {
       const result = await hooks.auth.checkin(async () => auth)
       expect(result.outcome).toBe("claimed")
-      expect(result.credit).toBe(30)
+      expect(result.credit).toBe(id === "nbapi" ? 10 : 30)
       expect(calls.map(c => `${c.method} ${c.url.pathname}`)).toEqual([
         `GET ${CHECKIN_PATHS[id].status}`, `POST ${CHECKIN_PATHS[id].claim}`,
         ...(id === "xingchi" ? ["GET /api/v1/lottery"] : []),
       ])
-      if (id === "xingchi" || id === "omniai") expect(result.until).toBe(until)
+      if (id === "xingchi" || id === "omniai" || id === "nbapi") expect(result.until).toBe(until)
       else expect(result.until).toBeUndefined()
     })
   })
 
-  test(`${id} 已签与活动关闭不发 POST，缺网页会话不发请求`, async () => {
+  test(`${id} 已签与无效状态不发 POST，缺网页会话不发请求`, async () => {
     const hooks = await factory({}, {})
     let state = doneStateOf(id)
     await mockFetch(() => wrap(id, state), async calls => {
       expect((await hooks.auth.checkin(async () => authOf(id))).outcome).toBe("done")
-      state = { enabled: false }
-      expect((await hooks.auth.checkin(async () => authOf(id))).outcome).toBe("inactive")
+      state = id === "nbapi" ? {} : { enabled: false }
+      expect((await hooks.auth.checkin(async () => authOf(id))).outcome).toBe(id === "nbapi" ? "failed" : "inactive")
       expect(calls.every(call => call.method === "GET")).toBe(true)
       expect((await hooks.auth.checkin(async () => ({ type: "api", key: "fixture-key" }))).outcome).toBe("ineligible")
       expect(calls.filter(call => call.url.pathname !== "/api/v1/lottery")).toHaveLength(2)

@@ -1,12 +1,12 @@
 # 多站点 AI 面板
 
-`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供八个独立的供应商预设。星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI 和 NineK 支持 Magpie 原生签到；FreeGG 仅使用 API key，NBAPI 支持面板登录和 API key 登录，签到适配器待接入，其中 FreeGG 的上下文窗口最多 180,000 token。原有 `xingchi` 账号与顶层选项继续兼容。
+`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供八个独立的供应商预设。星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI、NineK 和 NBAPI 支持 Magpie 原生签到；FreeGG 仅使用 API key，其中 FreeGG 的上下文窗口最多 180,000 token。原有 `xingchi` 账号与顶层选项继续兼容。
 
 仓库：[Star7-Files-Hub/magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels)。
 基于 [2228293026/magpie-plugin-xingchi](https://github.com/2228293026/magpie-plugin-xingchi) 扩展，
 采用 [MIT License](LICENSE)，保留原有版权声明。
 
-## 站点预设（0.6.14）
+## 站点预设（0.6.15）
 
 | 预设 / 供应商 ID | 网关 | 每日签到方式 |
 | --- | --- | --- |
@@ -17,7 +17,7 @@
 | `yonghe` | `https://a.12300.top/v1` | `GET /api/checkin/status`，`POST /api/checkin` |
 | `ninek` | `https://ninek.eu.cc/api/v1` | `GET/POST /api/user/check-in`，使用网站会话 JWT |
 | `freegg` | `https://freegg.app/v1` | 仅支持 API key 登录，未接入签到 |
-| `nbapi` | `https://nbapi.moyuhut.top/v1` | 支持面板登录和 API key，签到适配器待接入 |
+| `nbapi` | `https://nbapi.moyuhut.top/v1` | `GET /api/v1/user/daily-checkin`，`POST /api/v1/user/daily-checkin/claim` |
 
 八个供应商的 Logo 随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，其余图标取自对应站点的公开资源。
 
@@ -76,7 +76,7 @@ magpie plugin login nbapi
 星驰、OpenMinds、OmniAI、轻享 AI 与雍和 AI 使用浏览器登录、API key 或网页令牌登录。
 NineK 选择「GitHub / 浏览器登录」后，在 [NineK 登录页](https://ninek.eu.cc/login) 正常完成 GitHub 登录；插件只读取返回 NineK 站点后的会话。也可以选择「网页令牌」，填写 NineK 本地存储中的 `imageCreater_token`，并可选填现有模型 API key。网站 JWT 与模型 API key 分开保存：JWT 用于账号、余额和签到，API key 用于模型网关。未手动指定 key 时，插件优先复用可用的 `magpie` key，其次复用其他可用 key；仅在列表完整且没有可用 key 时，才在可用分组下创建 `magpie`。网站 JWT 过期后需要重新登录，不自动操作 GitHub，也不套用 Sub2API 的刷新令牌流程。
 
-模型分别以各自的供应商 ID 显示。支持签到的六个站点都需要面板网页会话，单独的模型 API key 不包含签到令牌。
+模型分别以各自的供应商 ID 显示。支持签到的七个站点都需要面板网页会话，单独的模型 API key 不包含签到令牌。
 
 ### FreeGG 登录与上下文窗口
 
@@ -90,7 +90,7 @@ NBAPI 现在支持三种登录方式：
 - 「NBAPI 网页令牌（面板会话）」：粘贴面板的 `auth_token`，可选填 `refresh_token` 和 API key。
 - 「NBAPI API key」：直接填入模型密钥。
 
-面板登录和网页令牌登录现在用于读取面板账号、分组、专属额度和会话续期；NBAPI 的签到适配器尚未接入，所以当前不会显示或执行自动签到。等站点提供签到接口后，只需补充 `auth.checkin` 适配，不需要再次修改登录方式。模型列表走 `GET /v1/models`，用量优先走 `GET /v1/usage`，失败时面板会话可回退读取 `/api/v1/auth/me`。
+面板登录和网页令牌登录用于读取面板账号、分组、专属额度和会话续期，也提供每日签到所需的网页会话。NBAPI 每天每用户可签到一次，奖励为随机 5–20 整数额度，每日北京时间 00:00 重置。插件先读取签到状态，仅在状态明确显示未签到时领取；Magpie 提供总开关、账号独立开关并负责调度。模型列表走 `GET /v1/models`，用量优先走 `GET /v1/usage`，失败时面板会话可回退读取 `/api/v1/auth/me`。
 
 仅 FreeGG 使用 **180,000 token** 的窗口上限。插件向 Magpie 提供模型配置和刷新模型列表时都会保留较小的有效窗口。例如，原为 1,050,000 的模型按 180,000 提供，原为 128,000 的仍为 128,000。插件不会截断请求正文。在 Magpie 中为单个模型或客户端（agent）手动设置的窗口可以覆盖插件值，请检查已有设置是否超过上限。
 
@@ -140,7 +140,7 @@ NBAPI 现在支持三种登录方式：
 
 ## 自动签到与自定义时间
 
-除 FreeGG 和 NBAPI 外，其余六站都使用 **Magpie 原生签到**。NBAPI 虽支持面板登录，但签到适配器尚未接入，因此暂时没有签到区。通过浏览器或网页令牌登录其他支持签到的站点后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
+除 FreeGG 外，其余七站都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录支持签到的站点后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
 
 Magpie 负责显示开关、保存账号选择和安排签到时间。插件提供 `auth.checkin`，供 Magpie 按账号调用。如果整个签到区都没显示，先确认该站已有登录记录，且 Magpie 内置的「预热与签到」已启用。
 

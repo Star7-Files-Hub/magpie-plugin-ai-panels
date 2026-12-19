@@ -346,3 +346,70 @@ test("签到解析拒绝未知适配器，避免套用其他面板字段", async
     expect(calls).toHaveLength(0)
   })
 })
+
+const nbapiSite = { id: "nbapi", label: "NBAPI", checkin: "nbapi", panelBaseUrl: "https://nbapi.example.test" }
+const nbapiState = (overrides = {}) => ({ checked_in: false, min_reward: 5, max_reward: 20, ...overrides })
+
+test("NBAPI 状态只接受 checked_in 和 5–20 的奖励范围，并使用服务端重置时间", () => {
+  const until = new Date(Date.now() + 3600000).toISOString()
+  expect(normalizeCheckinStatus("nbapi", nbapiState({ next_reset_at: until }))).toMatchObject({
+    enabled: true, done: false, canClaim: true, minAmount: 5, maxAmount: 20, until,
+  })
+  expect(checkinWindow("nbapi", nbapiState({ next_reset_at: until }))).toMatchObject({
+    display: "今日可签到 · 随机 5–20 额度", resetsAt: until,
+  })
+  for (const invalid of [
+    { checked_in: 0 }, { checked_in: undefined }, { min_reward: 4 }, { max_reward: 21 },
+    { min_reward: 1.5 }, { max_reward: "nope" },
+  ]) expect(normalizeCheckinStatus("nbapi", nbapiState(invalid))).toBeNull()
+  expect(normalizeCheckinStatus("nbapi", nbapiState({ checked_in: true, claimed_today: false, amount: 99 })))
+    .toMatchObject({ done: true, canClaim: false })
+})
+
+test("NBAPI 签到只发带网页令牌的状态和领取请求，状态查询使用北京时间参数", async () => {
+  const until = new Date(Date.now() + 3600000).toISOString()
+  await withFetch(call => {
+    expect(call.url.origin).toBe(nbapiSite.panelBaseUrl)
+    expect(call.headers.get("authorization")).toBe("Bearer panel-session")
+    expect(call.headers.get("x-user-ui-request")).toBe("1")
+    expect(call.headers.get("content-type")).toBe("application/json")
+    expect(call.init.body).toBeUndefined()
+    expect(call.url.searchParams.get("timezone")).toBe(call.method === "GET" ? "Asia/Shanghai" : null)
+    return responseOf(call.method === "POST" ? { claimed: true, reward: 12 } : nbapiState({ next_reset_at: until }))
+  }, async calls => {
+    const result = await performCheckin({ site: nbapiSite, token: "panel-session" })
+    expect(result).toMatchObject({ outcome: "claimed", credit: 12, until, message: "签到成功，获得 12 额度" })
+    expect(calls.map(call => `${call.method} ${call.url.pathname}`)).toEqual([
+      `GET ${CHECKIN_PATHS.nbapi.status}`, `POST ${CHECKIN_PATHS.nbapi.claim}`,
+    ])
+  })
+})
+
+test("NBAPI 已签到时不领取，claimed=false 不报告额度", async () => {
+  await withFetch(call => {
+    if (call.method === "GET") return responseOf(nbapiState({ checked_in: true }))
+    throw Error("已签到不可发送领取")
+  }, async calls => {
+    expect((await performCheckin({ site: nbapiSite, token: "panel-session" })).outcome).toBe("done")
+    expect(calls.map(call => call.method)).toEqual(["GET"])
+  })
+  await withFetch(call => responseOf(call.method === "POST"
+    ? { claimed: false, reward: 0 } : nbapiState()), async calls => {
+    const result = await performCheckin({ site: nbapiSite, token: "panel-session" })
+    expect(result.outcome).toBe("done")
+    expect(result.credit).toBeUndefined()
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+  })
+})
+
+test("NBAPI 畸形领取回包只复查状态，不重复 POST", async () => {
+  let reads = 0
+  await withFetch(call => call.method === "POST"
+    ? responseOf({ claimed: true, reward: 4 })
+    : responseOf(nbapiState({ checked_in: reads++ > 0 })), async calls => {
+    const result = await performCheckin({ site: nbapiSite, token: "panel-session" })
+    expect(result.outcome).toBe("done")
+    expect(result.credit).toBeUndefined()
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+  })
+})
