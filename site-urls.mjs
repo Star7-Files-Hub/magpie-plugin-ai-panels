@@ -7,4 +7,5 @@ export const SITE_URLS = Object.freeze({
   ninek: "https://ninek.eu.cc/api/v1",
   freegg: "https://freegg.app/v1",
   nbapi: "https://nbapi.moyuhut.top/v1",
+  elysia: "https://elysia.h-e.top/v1",
 })

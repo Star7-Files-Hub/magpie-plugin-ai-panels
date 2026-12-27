@@ -68,6 +68,14 @@ export const SITE_PRESETS = Object.freeze({
     loginUrl: "https://nbapi.moyuhut.top/login",
     panelKind: "newapi", checkin: "nbapi", lottery: false, gatewayCompatibility: false,
   }),
+  elysia: Object.freeze({
+    id: "elysia", name: "Elysia", label: "Elysia",
+    icon: SITE_ICONS.elysia,
+    baseUrl: SITE_URLS.elysia,
+    panelBaseUrl: "https://elysia.h-e.top",
+    loginUrl: "https://elysia.h-e.top/sign-up?aff=qNIM",
+    panelKind: "elysia", checkin: "elysia", lottery: false, gatewayCompatibility: false,
+  }),
 })
 
 // Accept retired entries from saved configurations without registering them.
@@ -76,8 +84,8 @@ const RETIRED_PRESETS = new Set(["agentrouter"])
 function endpoint(value, label, { allowSearch = false } = {}) {
   let url
   try { url = new URL(value) } catch { throw new TypeError(`${label} 必须是完整 URL`) }
-  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || (!allowSearch && url.search) || url.hash) {
-    throw new TypeError(`${label} 必须是 HTTP(S) URL，不能包含账号密码、${allowSearch ? "片段" : "查询或片段"}`)
+  if (url.protocol !== "https:" || url.username || url.password || (!allowSearch && url.search) || url.hash) {
+    throw new TypeError(`${label} 必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、${allowSearch ? "片段" : "查询或片段"}`)
   }
   return url.href.replace(/\/+$/, "")
 }

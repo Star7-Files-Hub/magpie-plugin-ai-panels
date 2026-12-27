@@ -71,6 +71,23 @@ test("NBAPI 请求参数错误、超时和取消不作为连接重置重试", as
   }
 })
 
+test("签到请求拒绝明文 HTTP、带凭据或带查询片段的非 HTTPS 面板地址", async () => {
+  await withFetch(() => { throw Error("must not fetch") }, async calls => {
+    for (const base of [
+      "http://nbapi.example.test",
+      "http://127.0.0.1:8080",
+      "file:///tmp/panel",
+      "https://user:pass@nbapi.example.test",
+      "https://nbapi.example.test?route=x",
+      "https://nbapi.example.test#fragment",
+    ]) {
+      await expect(checkinRequest("nbapi", base, "status", { token }))
+        .rejects.toThrow("签到面板地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数或片段")
+    }
+    expect(calls).toHaveLength(0)
+  })
+})
+
 test("NBAPI 调用方取消后不继续连接重试、领取或续期", async () => {
   const controller = new AbortController()
   let refreshes = 0

@@ -1,7 +1,7 @@
 # 多站点 AI 面板：站点接口核对
 
-本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.16。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
-下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG 与 NBAPI 的适配范围。核对时未使用账号凭据，也未执行签到、邀请奖励领取或模型调用。
+本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.17。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
+下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG、NBAPI 与 Elysia（2026-12-27 核对）的适配范围。核对时未使用账号凭据，也未执行登录、注册、签到、邀请奖励领取或模型调用。所有预设的自定义地址（`baseUrl`、`panelBaseUrl`、`loginUrl`）、NineK 与 Elysia 站点地址和签到面板地址仅接受 HTTPS URL，明文 `http://`（包括回环地址）、内嵌账号密码以及不允许的查询参数或片段会被拒绝并返回中文错误。
 
 ## OmniAI
 
@@ -39,7 +39,7 @@
 原插件 `0.5.0` 在[刷新用量时调用 `tickLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1679)。`0.5.1` 在签到成功或确认当天已签后还会调用 [`drainLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1864) 处理积累的抽奖票和盲盒。
 
 多站版在[签到成功或确认已签后调用 `drainLottery`](../index.mjs#L1587)，优先开盲盒，再抽转盘，最多执行 20 次。插件还会在[刷新用量时调用 `tickLottery`](../index.mjs#L1914)，按新消费或已知待办单步抽奖或开盒。可通过 `sites.xingchi.lottery: false` 关闭这两种自动操作。其他预设不触发星驰抽奖。
-0.6.12 在保留上述抽奖与开盒逻辑的基础上，对照星驰上游 `0.5.4` 的客户端身份和 GPT-6.3 Astra 参数更新了请求改写：GPT/Codex 模型使用至少 `codex_cli_rs/0.178.0` 的 UA，`gpt-6.3-astra` 支持 `persistent` 思考档位与 `priority` 服务档位；响应头前的可重放连接失败最多自动重试一次。模型历史归档默认按 15 条模型输出对齐，配置项 `repackQuantum` 可设为 1–60。项目继续采用 [MIT License](../LICENSE)，保留原有版权声明。
+0.6.12 在保留上述抽奖与开盒逻辑的基础上，对照星驰上游 `0.5.4` 的客户端身份和 GPT-6.3 Astra 参数更新了请求改写：GPT/Codex 模型使用至少 `codex_cli_rs/0.178.0` 的 UA，`gpt-6.3-astra` 支持 `persistent` 思考档位与 `priority` 服务档位；响应头前的可重放连接失败在 0.6.12 曾最多自动重试一次，后续增量修复已取消星驰 Responses POST 的连接级自动重发：fetch 或流式预读阶段连接中断时返回明确的中文错误并保留底层错误 code/cause，避免重复生成或重复计费，调用方主动中止仍按原中止错误返回。模型历史归档默认按 15 条模型输出对齐，配置项 `repackQuantum` 可设为 1–60。项目继续采用 [MIT License](../LICENSE)，保留原有版权声明。
 
 ## 轻享 AI（gogo.aiqingxiang.xyz）
 
@@ -113,7 +113,8 @@
 
 OpenMinds、OmniAI、轻享 AI 与雍和 AI 的公开前端属于 Sub2API 面板体系，但每日领取使用
 各站不同的独立路由与字段；预设同时绑定地址和签到适配器。NineK 使用独立面板，
-网站 JWT、模型 API key 和签到路由均单独适配。FreeGG 仅使用 New API 的密钥接口。替换域名只有在目标站同时采用相同
+网站 JWT、模型 API key 和签到路由均单独适配。FreeGG 仅使用 New API 的密钥接口；Elysia 使用
+New API 面板，但以访问令牌加 `New-Api-User` 鉴权，签到与用量字段单独适配。替换域名只有在目标站同时采用相同
 的登录、模型、签到路径与字段时才可沿用适配器。
 
 ## 浏览器登录存储与供应商图标
@@ -131,24 +132,24 @@ OpenMinds、OmniAI、轻享 AI 与雍和 AI 的公开前端属于 Sub2API 面板
 受保护页面的回退、跨源拒绝、拒绝时诊断、恢复与取消；本次未用真实账号验证 Chrome 对该站的实际
 CDP 行为。
 
-八个 `auth.icon` 以资源文件随包携带，运行时不请求第三方图床。星驰使用
+九个 `auth.icon` 以资源文件随包携带，运行时不请求第三方图床。星驰使用
 `https://xingchiapi.com/logo.svg`；OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，替换此前与星驰
 内容相同的 `https://sub.omniai.cc/logo.svg`。OpenMinds 的 PNG、轻享的 SVG、雍和的
 PNG 从相应首页公开配置中的内嵌 Logo 提取；
-NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 和 NBAPI 使用各自站点的 PNG 图标。
+NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 和 NBAPI 使用各自站点的 PNG 图标；Elysia 使用公开的 `https://elysia.h-e.top/logo.png`。
 各站图标分别绑定到供应商自身的 `auth.icon`，仅用于识别相应站点，权利归各自权利人所有。
 
-现有离线测试涵盖八站网关路由、七站签到、账号隔离、Sub2API 令牌续期、NineK 网站会话与模型 key 分离、金额与连续天数、重复签到、错误响应、
-API key 请求头、模型来源、分组和缓存隔离。真实账号的完整登录、领取和模型调用仍需
+现有离线测试涵盖九站网关路由、八站签到、账号隔离、Sub2API 令牌续期、NineK 与 Elysia 的网站会话和模型 key 分离、金额与连续天数、重复签到、错误响应、
+API key 请求头、模型来源、分组和缓存隔离，以及 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 分页边界/复查/中止和 CDP 超时。真实账号的完整登录、领取和模型调用仍需
 用户在相应供应商登录后验证，公开接口核对不能证明账号相关操作一定成功。
 
 ## Magpie 原生签到
 
-除 FreeGG 外，其余七个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
+除 FreeGG 外，其余八个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
 
 | Magpie 原生入口 | 作用 |
 | --- | --- |
-| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。七站默认关闭，各站独立。 |
+| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。八站默认关闭，各站独立。 |
 | 「高级 → 路由 → 签到」中的账号开关 | Magpie 只列出勾选「使用」的账号。原版 `v0.1.6343` 在同站有至少两个这样的账号时显示「关闭 / 开启」。通过 `settings/checkin-account` 保存到 `checkinOff`，按供应商和登录账号标识区分。关闭总开关仍保留账号选择。[兼容补丁](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels/blob/main/compat/README.md) 补齐单账号开关，并修复同名卡片的设置定位。 |
 | 「用量」页该站的「立即签到」 | 通过 `usage/plugin-checkin` 处理该站待签账号，跳过排除的账号。 |
 | 供应商编辑页账号行或「高级 → 路由 → 签到」中的单账号签到 | 通过 `usage/checkin-account` 指定一个账号。即使该账号被排除在自动签到之外，也可在编辑页中单独手动签到。操作不改变每日开关。 |
@@ -173,16 +174,16 @@ API key 请求头、模型来源、分组和缓存隔离。真实账号的完整
 
 ### 原生签到的离线验证记录
 
-0.6.10 的 22 个文件中，463 项测试全部通过，覆盖星驰签到后清票/开盲盒（上限 20 次、失败签到不触发、续期令牌复用、非星驰站点隔离）与用量驱动抽奖。0.6.12 的 25 个测试文件共 489 项离线测试全部通过；该版本继续使用 Magpie 原生调度，并把历史归档边界默认设为 15 条模型输出，可通过插件选项 `repackQuantum` 调整为 1–60 的整数。归档会保留完整原文、附件和当前请求，只有达到已知模型上限时才重打包。以上验证不涉及实际网关、真实账号或定时器到点执行。
+0.6.10 的 22 个文件中，463 项测试全部通过，覆盖星驰签到后清票/开盲盒（上限 20 次、失败签到不触发、续期令牌复用、非星驰站点隔离）与用量驱动抽奖。0.6.12 的 25 个测试文件共 489 项离线测试全部通过；该版本继续使用 Magpie 原生调度，并把历史归档边界默认设为 15 条模型输出，可通过插件选项 `repackQuantum` 调整为 1–60 的整数。归档会保留完整原文、附件和当前请求，只有达到已知模型上限时才重打包。0.6.17 新增 Elysia 签到，27 个测试文件共 552 项离线测试全部通过；并补充 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 分页边界与复查提示等离线回归；以上验证不涉及实际网关、真实账号或定时器到点执行。
 
 ## 按 API 密钥、模型或 API 路径设置请求头
 
-八个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
+九个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
 
 0.6.11 的内嵌面板和本地编辑器均可下拉选择「模型 ID」和「API 路径」。选择「自定义…」可补充列表外的匹配值；0.6.12 同步加入 `gpt-6.3-astra` 的 `persistent` 思考档位和 `priority` 服务档位。
 
 - 模型候选来自已配置的规则和内置模型。内嵌面板还会通过 Magpie 的 `usage:day` 读取本站近 30 天使用过的模型并优先展示。用量读取不可用时保留其他候选。下拉列表不代表密钥的实时模型权限。
-- 路径候选包括启用站点的通用路径、限定单站的完整 URL 和已配置路径。NineK 的模型前缀为 `/api/v1`，FreeGG 用量路径为 `/api/usage/token/`。
+- 路径候选包括启用站点的通用路径、限定单站的完整 URL 和已配置路径。NineK 的模型前缀为 `/api/v1`，FreeGG 和 Elysia 的用量路径为 `/api/usage/token/`。
 
 供应商编辑页内嵌的「请求头」面板支持按 API 密钥、模型 ID 或 API 路径匹配。单条规则直接点「保存」；多条规则可先「暂存并继续添加」，最后统一保存。此面板与下述本地编辑器都修改插件请求头配置，不要求重新登录已有账号。
 
@@ -205,3 +206,18 @@ Magpie 账号设置界面不提供已有账号 metadata 的任意 JSON 编辑入
 2026-12-18（北京时间）再次只读获取首页静态资源，发现 `/checkin` 每日签到页面和 `DailyCheckinView-z1S6-U8d.js` 已公开。主前端将该路由标为 `requiresAuth: true`。`user-BWnry0vc.js` 调用 `GET /user/daily-checkin` 和 `POST /user/daily-checkin/claim`，API 基址为 `/api/v1`；请求拦截器从 `localStorage.auth_token` 设置 Bearer 令牌，并对 `/user/` 路径设置 `X-User-UI-Request: 1`。状态页面读取 `checked_in`、`min_reward`、`max_reward`、`next_reset_at`、`balance`；领取页面读取 `claimed`、`reward`。
 
 公开规则文案为：每个用户每天签到一次；奖励为随机 5–20 整数额度并实时计入余额；每日 00:00（北京时间）重置。状态接口的未授权只读 GET 返回 401，因此真实账号的 JSON 样例和领取响应未在线验证。本插件对签到状态请求使用 `timezone=Asia/Shanghai` 查询参数和 `X-User-UI-Request: 1`，依公开前端结构先检查 `checked_in`，仅在其为 `false` 时发送领取请求；领取结果要求 `claimed: true` 且 `reward` 为 5–20 的整数，否则不报告到账，结果不明确时只复查状态，不重发领取。领取连接或响应体读取中断后也按不确定结果处理：只发送状态 GET 复查，确认 `checked_in: true` 才返回已完成，不猜测奖励额度；状态 GET 遇连接级错误最多补试一次。未使用账号、Cookie 或 API key；没有发送领取 POST。
+
+## Elysia（elysia.h-e.top）
+
+2026-12-27（北京时间）只读核对 `https://elysia.h-e.top/` 的公开页面、前端脚本和无需登录的接口，未使用账号、Cookie、API key 或负责人凭据，未执行登录、注册、签到 POST、Turnstile 或模型调用。
+
+- `GET https://elysia.h-e.top/api/status` 返回 New API 部署信息（版本号 `6500`），站点名为“烁”，货币显示为“火花”（`quota_display_type: "CUSTOM"`、`quota_per_unit: 500000`），`checkin_enabled: true`、`linuxdo_oauth: true`、`linuxdo_minimum_trust_level: 1`、`turnstile_check: false`。`/logo.png` 为 180×180 PNG，已随包保存为 `icons/elysia.png.base64`。
+- 公开前端为 React 单页应用，主脚本 `index.bbb58a0804.js` 及异步 chunk（含签到 `68.9f87b3464b.js`、API 密钥 `1799.1ada827dd8.js`）显示：请求使用同源 Cookie 会话，并从 `localStorage` 的 `uid` 设置 `New-Api-User` 请求头；本地存储只保存 `uid` 与 `aff`，不保存访问令牌。插件不复用浏览器 Cookie 会话，而是在页面上下文调用一次 `GET /api/user/token` 换取访问令牌后，以 `Authorization: Bearer <访问令牌>` 加 `New-Api-User: <uid>` 调用面板接口。LinuxDo OAuth 入口为 `GET /api/oauth/state?provider=linuxdo` 并跳转 `connect.linux.do`，回调为 `GET /api/oauth/linuxdo`。
+- 签到 chunk 调用 `GET /api/user/checkin?month=YYYY-MM` 读取状态、`POST /api/user/checkin` 领取；页面读取 `success`、`data.stats.checked_in_today`、`data.stats.records[]` 与领取的 `data.quota_awarded`，并用 `quota_awarded / quotaPerUnit` 显示火花。访问令牌弹窗调用 `GET /api/user/token`。
+- API 密钥 chunk 使用 `GET /api/token/?p=&size=`、`POST /api/token/`、`PUT /api/token/`、`DELETE /api/token/:id/` 与 `POST /api/token/:id/key`；页面显示或复制密钥时补上 `sk-` 前缀，创建表单默认 `unlimited_quota: true`、`expired_time: -1`。
+- 对照公开的 New API 0.13.2 后端源码核对：`/api/user/token` 每次调用都会重新生成并覆盖用户访问令牌；`/api/user/self`、`/api/user/checkin` 与 `/api/token/*` 同时校验 `Authorization: Bearer <access_token>`（也兼容无 Bearer 前缀）和 `New-Api-User: <uid>`；`/api/usage/token/` 使用 API key 鉴权，返回 `code: true` 与 `data.total_used`、`data.total_available`、`data.unlimited_quota` 等。`/api/user/checkin` 状态返回 `{success: true, data: {enabled, min_quota, max_quota, stats: {total_quota, total_checkins, checkin_count, checked_in_today, records}}}`；领取成功返回 `{success: true, message: "Check-in successful", data: {quota_awarded, checkin_date}}`；重复领取提示 `Already checked in today`，未开启提示 `Check-in feature is not enabled`，令牌无效返回 HTTP 200 的 `{success: false, message: "Unauthorized, invalid access token"}`，缺少或错配 `New-Api-User` 返回 HTTP 401。
+- 未登录只读探测：`GET /api/user/checkin` 返回 HTTP 401 `{"message":"Unauthorized, not logged in and no access token provided","success":false}`；带无效 `Authorization: Bearer ...` 返回 HTTP 200 `{"message":"Unauthorized, invalid access token","success":false}`。真实账号的状态样例、领取响应、Turnstile 触发条件和模型调用未在线验证。
+- 0.6.17 新增 `elysia` 预设，网关为 `https://elysia.h-e.top/v1`，`panelKind: "elysia"`、`checkin: "elysia"`，账号登录链接为 `https://elysia.h-e.top/sign-up?aff=qNIM`。浏览器登录打开该页面并明确提示使用 LinuxDo 账号登录，读取返回站点后的 `uid`，在页面上下文调用一次 `/api/user/token`，再用访问令牌与 `uid` 读取资料、复用或创建 `magpie` 密钥（列表完整且无可用密钥时创建，读取 `POST /api/token/:id/key` 后补 `sk-`）。密钥列表按分页返回的唯一有效 ID 计数判断完整性，异常 `page_size`、后续页 `total` 变化、重复页或格式异常不会被误判为“未创建新密钥”；创建后复查异常会单独提示密钥已创建但重新读取失败。网页令牌登录要求访问令牌与 `uid`；单独 API key 仅用于模型网关。
+- 插件请求同时发送 `Authorization: Bearer <访问令牌>` 与 `New-Api-User: <uid>`；模型/网关请求头规则不会加到面板登录和签到请求。签到先 GET 状态，仅在 `enabled: true` 且 `checked_in_today: false` 时 POST 一次；领取结果缺少 `quota_awarded`、业务失败或连接中断时只读复查 GET，不重发 POST，也不猜测奖励。领取连接中断仅对连接级异常使用“领取连接中断”提示，非连接异常（如超时）单独提示请求异常，两者均保留“领取结果尚未确认，未重复发送领取请求”；CDP 超时只匹配完整错误消息 `CDP timed out`，避免包含该文本的其他错误被误判。当前只读核对 `/api/status` 为 `turnstile_check: false`；若站点日后开启 Turnstile 人机验证并返回相关错误，插件不会绕过，直接失败并提示到网站手动签到；禁用返回未开放；HTTP 401 或令牌无效提示重新使用 LinuxDo 账号登录。状态 GET 遇连接级错误最多补试一次。
+- 用量：有面板会话时并行读取 `/api/user/self` 与签到状态，余额按 500,000 原始额度 = 1 火花显示；仅 API key 时读取 `GET /api/usage/token/`，不限额密钥只显示已用额度，不伪造余额。
+- 离线测试 `test/elysia.test.mjs` 使用模拟响应和模拟 CDP，覆盖预设、LinuxDo 登录提示与链接、uid/令牌/密钥流程、并发串行、签到领取与不确定结果复查、Turnstile、用量换算、网关规则隔离、站点绑定变化、分页边界与复查提示、AbortSignal 中止和 CDP 超时；未使用真实账号登录、领取或模型调用。

@@ -187,21 +187,29 @@ function withCdpConnection(
   })
 }
 
-export function cdpEvaluate(webSocketUrl, expression, timeout = 3000, WebSocketImpl = globalThis.WebSocket) {
+function cdpTimeout(options, fallback) {
+  const value = options?.timeout
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) return value
+  return typeof fallback === "number" && Number.isFinite(fallback) && fallback > 0 ? fallback : 3000
+}
+
+export function cdpEvaluate(webSocketUrl, expression, timeout = 3000, WebSocketImpl = globalThis.WebSocket, options = {}) {
   return withCdpConnection(webSocketUrl, async send => {
-    const result = await send("Runtime.evaluate", { expression, returnByValue: true })
+    const params = { expression, returnByValue: true, ...(options?.awaitPromise === true ? { awaitPromise: true } : {}) }
+    const result = await send("Runtime.evaluate", params)
     if (result?.exceptionDetails) {
       const details = result.exceptionDetails
       const text = details.exception?.description || details.exception?.value || details.text || "CDP evaluation failed"
       throw Object.assign(new Error(String(text)), { fatal: true })
     }
     return result?.result?.value
-  }, timeout, WebSocketImpl)
+  }, cdpTimeout(options, timeout), WebSocketImpl)
 }
 
 const SESSION_STORAGE = Object.freeze({
   sub2api: Object.freeze({ access: "auth_token", refresh: "refresh_token", user: "auth_user", expiresAt: "token_expires_at" }),
   ninek: Object.freeze({ access: "imageCreater_token", user: "imageCreater_user" }),
+  elysia: Object.freeze({ access: "uid" }),
 })
 
 function sessionStorageKeys(sessionKind) {
@@ -251,7 +259,7 @@ export function cdpStorageSession(webSocketUrl, targetOrigin, timeout = 3000, We
     return {
       access: storage.get(keys.access),
       refresh: keys.refresh ? storage.get(keys.refresh) : null,
-      user: storage.get(keys.user),
+      user: keys.user ? storage.get(keys.user) : null,
       expiresAt: keys.expiresAt ? storage.get(keys.expiresAt) : null,
     }
   }, timeout, WebSocketImpl)
@@ -303,7 +311,10 @@ export async function waitForBrowserSession(
       const value = await evaluate(sessionExpression(undefined, sessionKind))
       if (value != null) storageUnavailable = value.storageUnavailable === true
       const access = typeof value?.access === "string" ? value.access.trim() : ""
-      if (access) {
+      if (sessionKind === "elysia") {
+        const uid = /^[1-9]\d{0,15}$/.test(access) ? access : ""
+        if (uid) return { accessToken: uid, refreshToken: "", email: undefined, expiresAt: 0, uid, userId: uid }
+      } else if (access) {
         let user
         try {
           const parsed = value?.user ? JSON.parse(String(value.user)) : undefined
@@ -383,10 +394,10 @@ export async function openBrowserSession(
   const session = {
     profilePath: profileDir,
     close,
-    async evaluate(expression) {
+    async evaluate(expression, options) {
       const target = await cdpTarget(port, targetPrefix)
       if (!target?.webSocketDebuggerUrl) return null
-      return await cdpEvaluate(target.webSocketDebuggerUrl, expression)
+      return await cdpEvaluate(target.webSocketDebuggerUrl, expression, cdpTimeout(options, 3000), globalThis.WebSocket, options)
     },
     async session(timeoutMs) {
       const found = await waitForBrowserSession(

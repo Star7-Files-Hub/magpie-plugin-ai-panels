@@ -33,29 +33,69 @@ function resetError(code = "ECONNRESET") {
   return error
 }
 
-test("星驰 Responses 连接级失败只重发一次", async () => {
+test("星驰 Responses 传输中断时不自动重放非幂等 POST，并给出明确提示", async () => {
   let calls = 0
   await withFetch(async () => {
     calls++
-    if (calls === 1) throw resetError()
-    return Response.json({ status: "completed", output: [] })
+    throw resetError()
   }, async () => {
-    const response = await send(await loader())
-    expect(response.status).toBe(200)
-    expect(calls).toBe(2)
+    const failed = await send(await loader()).then(() => null, value => value)
+    expect(failed).toBeInstanceOf(Error)
+    expect(failed?.message).toContain("星驰 Responses 请求连接中断")
+    expect(failed?.message).toContain("上游可能已接收并处理该请求")
+    expect(failed?.message).toContain("未自动重发")
+    expect(failed?.message).toContain("重复生成或重复计费")
+    expect(failed?.message).toContain("fetch failed")
+    expect(failed?.code).toBe("ECONNRESET")
+    expect(calls).toBe(1)
+  })
+})
+
+test("星驰 Responses 预读 SSE 时连接中断也不重发 POST", async () => {
+  let calls = 0
+  let pulls = 0
+  const payload = JSON.stringify({
+    model: "gpt-6.3-astra",
+    input: [
+      { role: "user", content: "first" },
+      { role: "user", content: "second" },
+    ],
+    max_output_tokens: 16,
+  })
+  await withFetch(async () => {
+    calls++
+    const stream = new ReadableStream({
+      pull() {
+        pulls++
+        throw resetError()
+      },
+    })
+    return new Response(stream, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    })
+  }, async () => {
+    const failed = await send(await loader(), payload).then(() => null, value => value)
+    expect(failed).toBeInstanceOf(Error)
+    expect(failed?.message).toContain("上游可能已接收并处理该请求")
+    expect(failed?.message).toContain("未自动重发")
+    expect(failed?.code).toBe("ECONNRESET")
+    expect(calls).toBe(1)
+    expect(pulls).toBeGreaterThan(0)
   })
 })
 
 test("连接失败不会为非连接错误、取消或内置服务端工具重发", async () => {
-  for (const [payload, error] of [
-    [body, Object.assign(new Error("boom"), { code: "ERR_INVALID_ARG_TYPE" })],
-    [JSON.stringify({ model: "gpt-6.3-astra", input: "ping", tools: [{ type: "web_search" }] }), resetError()],
-    [JSON.stringify({ model: "gpt-6.3-astra", input: "ping", background: true }), resetError()],
+  for (const [payload, error, expectedMessage] of [
+    [body, Object.assign(new Error("boom"), { code: "ERR_INVALID_ARG_TYPE" }), "boom"],
+    [JSON.stringify({ model: "gpt-6.3-astra", input: "ping", tools: [{ type: "web_search" }] }), resetError(), "上游可能已接收并处理该请求"],
+    [JSON.stringify({ model: "gpt-6.3-astra", input: "ping", background: true }), resetError(), "上游可能已接收并处理该请求"],
   ]) {
     let calls = 0
     await withFetch(async () => { calls++; throw error }, async () => {
       const failed = await send(await loader(), payload).then(() => null, value => value)
       expect(failed).toBeTruthy()
+      expect(failed?.message).toContain(expectedMessage)
       expect(calls).toBe(1)
     })
   }

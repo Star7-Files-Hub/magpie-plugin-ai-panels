@@ -397,7 +397,8 @@
     yonghe: "https://a.12300.top/v1",
     ninek: "https://ninek.eu.cc/api/v1",
     freegg: "https://freegg.app/v1",
-    nbapi: "https://nbapi.moyuhut.top/v1"
+    nbapi: "https://nbapi.moyuhut.top/v1",
+    elysia: "https://elysia.h-e.top/v1"
   });
 
   // ui/target-choices.mjs
@@ -445,7 +446,7 @@
         continue;
       const prefix = base.pathname.replace(/\/+$/, "");
       const endpoints = ["responses", "chat/completions", "messages", "models"].map((name) => prefix + "/" + name);
-      if (id === "freegg")
+      if (id === "freegg" || id === "elysia")
         endpoints.push("/api/usage/token/");
       else
         endpoints.push(prefix + (id === "ninek" ? "/user/balance" : "/usage"));

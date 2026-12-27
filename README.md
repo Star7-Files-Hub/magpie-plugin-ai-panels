@@ -1,12 +1,12 @@
 # 多站点 AI 面板
 
-`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供八个独立的供应商预设。星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI、NineK 和 NBAPI 支持 Magpie 原生签到；FreeGG 仅使用 API key，其中 FreeGG 的上下文窗口最多 180,000 token。原有 `xingchi` 账号与顶层选项继续兼容。
+`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供九个独立的供应商预设。星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI、NineK、NBAPI 和 Elysia 支持 Magpie 原生签到；FreeGG 仅使用 API key，其中 FreeGG 的上下文窗口最多 180,000 token。原有 `xingchi` 账号与顶层选项继续兼容。
 
 仓库：[Star7-Files-Hub/magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels)。
 基于 [2228293026/magpie-plugin-xingchi](https://github.com/2228293026/magpie-plugin-xingchi) 扩展，
 采用 [MIT License](LICENSE)，保留原有版权声明。
 
-## 站点预设（0.6.16）
+## 站点预设（0.6.17）
 
 | 预设 / 供应商 ID | 网关 | 每日签到方式 |
 | --- | --- | --- |
@@ -18,8 +18,9 @@
 | `ninek` | `https://ninek.eu.cc/api/v1` | `GET/POST /api/user/check-in`，使用网站会话 JWT |
 | `freegg` | `https://freegg.app/v1` | 仅支持 API key 登录，未接入签到 |
 | `nbapi` | `https://nbapi.moyuhut.top/v1` | `GET /api/v1/user/daily-checkin`，`POST /api/v1/user/daily-checkin/claim` |
+| `elysia` | `https://elysia.h-e.top/v1` | `GET/POST /api/user/checkin`，使用访问令牌与 `New-Api-User` |
 
-八个供应商的 Logo 随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，其余图标取自对应站点的公开资源。
+九个供应商的 Logo 随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，Elysia 使用站点公开的 `/logo.png`，其余图标取自对应站点的公开资源。
 
 轻享 AI 的公开配置未填写 API Base，本预设按 Sub2API 的 `/v1` 约定提供默认值；尚未用该站 API key 验证模型请求。若你的账号显示不同地址，可在 `sites.qingxiang.baseUrl` 覆盖。
 
@@ -49,7 +50,7 @@ magpie plugin add "D:\Plugins\magpie-plugin-ai-panels"
 
 ### 添加账号
 
-安装后默认注册八个预设。若升级后没有看到 FreeGG 或 NBAPI，请检查插件选项中的 `presets` 数组。手动指定过该列表时，需要把 `"freegg"` 和 `"nbapi"` 加入列表。已有账号可以继续使用。也可在终端选择相应供应商添加账号。
+安装后默认注册九个预设。若升级后没有看到 Elysia、FreeGG 或 NBAPI，请检查插件选项中的 `presets` 数组。手动指定过该列表时，需要把 `"elysia"`、`"freegg"` 和 `"nbapi"` 加入列表。已有账号可以继续使用。也可在终端选择相应供应商添加账号。
 
 ```sh
 magpie plugin login qingxiang
@@ -57,6 +58,7 @@ magpie plugin login yonghe
 magpie plugin login ninek
 magpie plugin login freegg
 magpie plugin login nbapi
+magpie plugin login elysia
 ```
 
 ### 从原星驰插件迁移
@@ -73,10 +75,18 @@ magpie plugin login nbapi
 
 ## 登录方式
 
-星驰、OpenMinds、OmniAI、轻享 AI 与雍和 AI 使用浏览器登录、API key 或网页令牌登录。
+星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI 与 Elysia 使用浏览器登录、API key 或网页令牌登录。
 NineK 选择「GitHub / 浏览器登录」后，在 [NineK 登录页](https://ninek.eu.cc/login) 正常完成 GitHub 登录；插件只读取返回 NineK 站点后的会话。也可以选择「网页令牌」，填写 NineK 本地存储中的 `imageCreater_token`，并可选填现有模型 API key。网站 JWT 与模型 API key 分开保存：JWT 用于账号、余额和签到，API key 用于模型网关。未手动指定 key 时，插件优先复用可用的 `magpie` key，其次复用其他可用 key；仅在列表完整且没有可用 key 时，才在可用分组下创建 `magpie`。网站 JWT 过期后需要重新登录，不自动操作 GitHub，也不套用 Sub2API 的刷新令牌流程。
 
-模型分别以各自的供应商 ID 显示。支持签到的七个站点都需要面板网页会话，单独的模型 API key 不包含签到令牌。
+模型分别以各自的供应商 ID 显示。支持签到的八个站点都需要面板网页会话，单独的模型 API key 不包含签到令牌。
+
+### Elysia 登录与签到
+
+Elysia 的账号登录链接为 [https://elysia.h-e.top/sign-up?aff=qNIM](https://elysia.h-e.top/sign-up?aff=qNIM)。选择「Elysia LinuxDo / 浏览器登录（可自动签到）」后，请在弹出的页面**使用 LinuxDo 账号登录**；插件只读取返回 Elysia 站点后的用户 ID（`uid`），再通过该站页面会话获取访问令牌，并自动复用或创建模型 API key。
+
+也可以选择「Elysia 网页令牌（可自动签到）」，填写 Elysia 访问令牌和用户 ID（登录后浏览器本地存储的 `uid`），可选填现有模型 API key。访问令牌通过 `GET /api/user/token` 获取，每次获取都会重新生成并使旧令牌失效；面板请求同时需要 `Authorization: Bearer <访问令牌>` 与 `New-Api-User: <uid>`。模型 API key 单独用于网关；未手动指定 key 时，插件优先复用可用的 `magpie` key，其次复用其他可用 key，仅在列表完整且没有可用 key 时才创建 `magpie`。网站访问令牌失效后（例如重新获取过令牌），需要重新使用 LinuxDo 账号登录或重新获取访问令牌。
+
+面板登录和网页令牌登录提供每日签到所需的网页会话。Elysia 的签到接口为 `GET /api/user/checkin` 与 `POST /api/user/checkin`；奖励为站点配置的 `min_quota`–`max_quota` 原始额度随机整数，按站点显示比例每 500,000 原始额度为 1 火花。插件先读取签到状态，仅在明确可领取时领取一次；领取结果不明确或连接中断时只读复查状态，不重复提交领取，也不猜测奖励额度。当前只读核对的 `/api/status` 为 `turnstile_check: false`；若站点日后开启 Turnstile 人机验证，插件不会绕过，会提示到网站手动签到。模型列表走 `GET /v1/models`，密钥用量走 `GET /api/usage/token/`；有面板会话时，用量页读取 `/api/user/self` 与签到状态。
 
 ### FreeGG 登录与上下文窗口
 
@@ -116,7 +126,7 @@ NBAPI 现在支持三种登录方式：
 
 ```json
 {
-  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg"],
+  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi", "elysia"],
   "sites": {
     "openminds": {
       "baseUrl": "https://openminds.one/v1",
@@ -134,13 +144,14 @@ NBAPI 现在支持三种登录方式：
 
 `baseUrl` 是模型 API 地址，`panelBaseUrl` 是面板根地址，`loginUrl` 是浏览器登录页。
 覆盖网关后若省略后两者，面板默认取网关去掉末尾 `/v1` 的地址；NineK 则去掉末尾 `/api/v1`。登录页默认取面板下的 `/login`。
+所有预设的 `baseUrl`、`panelBaseUrl`、`loginUrl`，以及 NineK、Elysia 站点地址和签到面板地址都必须使用 `https://`；明文 `http://`（包括回环地址）、内嵌账号密码以及不允许的查询参数或片段会被拒绝，并返回中文错误。`loginUrl` 允许查询参数，不允许片段。
 新登录账号会绑定当时的站点地址，修改地址后需重新登录，防止将旧站凭据发往新站。
 **只改域名不能适配任意站点**：还必须匹配对应的登录 API、签到路径和返回结构。
-预设内部的 `panelKind: "ninek"` 选择 NineK 的独立面板流程，不能通过更换 Sub2API 预设的域名替代。
+预设内部的 `panelKind: "ninek"` 选择 NineK 的独立面板流程，`panelKind: "elysia"` 选择 Elysia 的 New API 面板流程，不能通过更换 Sub2API 预设的域名替代。
 
 ## 自动签到与自定义时间
 
-除 FreeGG 外，其余七站都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录支持签到的站点后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
+除 FreeGG 外，其余八站都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录支持签到的站点后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
 
 Magpie 负责显示开关、保存账号选择和安排签到时间。插件提供 `auth.checkin`，供 Magpie 按账号调用。如果整个签到区都没显示，先确认该站已有登录记录，且 Magpie 内置的「预热与签到」已启用。
 
@@ -170,7 +181,7 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 | 选项 | 用途 / 默认值 |
 | --- | --- |
 | `enabled` | 是否注册该供应商，默认 `true` |
-| `baseUrl` / `panelBaseUrl` / `loginUrl` | 覆盖预设地址 |
+| `baseUrl` / `panelBaseUrl` / `loginUrl` | 覆盖预设地址；必须是 HTTPS URL，明文 `http://`、内嵌账号密码及不允许的查询参数或片段会被拒绝 |
 | `apiKeyHeaders` | 按 API key 指定额外请求头，见下一节 |
 | `modelApiHeaders` | 按模型 ID 或 API 路径指定额外请求头；顶层设置跨所有预设共用，见下节 |
 | `userAgent` | 共用原有 UA 预设或完整 UA；每 key 的 `User-Agent` 优先 |
@@ -181,7 +192,7 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 | `lottery` | 星驰自动抽奖与开盲盒，默认 `true`。仅星驰生效 |
 
 旧的顶层 `baseUrl`、`userAgent`、`historyPacking` 等站点选项只作用于星驰；
-同名 `sites.xingchi` 配置优先。顶层 `apiKeyHeaders` 和 `modelApiHeaders` 则供全部八个预设使用，
+同名 `sites.xingchi` 配置优先。顶层 `apiKeyHeaders` 和 `modelApiHeaders` 则供全部九个预设使用，
 分别按实际 API key、模型 ID 或 API 路径选择。Codex 自动续接仍是原有星驰功能，使用顶层开关。
 
 ## 按模型或 API 设置请求头
@@ -200,7 +211,7 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 
 「预设」提供 Codex CLI、Gemini CLI、OpenCode、Kilo Code、Cline、Roo Code 和 Cherry Studio 七组请求头，只补充缺少的字段或空值，保留已填写的值。选中预设不会立即写入配置。填写一条规则后点「保存」即可写入；多条规则可先点「暂存并继续添加」，最后统一保存。
 
-`models` 按完整模型 ID 匹配，`apis` 按请求路径匹配，可加 HTTP 方法。全局规则由八站共享，使用完整 URL 可以将路径规则限定到一个站点。
+`models` 按完整模型 ID 匹配，`apis` 按请求路径匹配，可加 HTTP 方法。全局规则由九站共享，使用完整 URL 可以将路径规则限定到一个站点。
 
 ```json
 {
@@ -260,7 +271,7 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 网页登录和签到请求使用网页令牌，不携带这些 API key 请求头。
 
 浏览器登录得到的 key、已有账号或其他分组 key，可以在上述本地编辑器选择“API 密钥”直接新增或修改。
-也可以在插件选项顶层指定，规则对八个预设都有效，只匹配实际使用的 key。
+也可以在插件选项顶层指定，规则对九个预设都有效，只匹配实际使用的 key。
 
 ```json
 {
@@ -326,6 +337,12 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
   JWT 过期后要求重新登录。它不使用 Sub2API 分组缓存或 refresh 接口，也不会自动登录 GitHub。
 - FreeGG 按密钥查询模型和用量。若站点提供账户余额，优先显示账户余额。不限额密钥没有账户余额信息时只显示已用额度。用量查询失败时直接显示错误。
 - FreeGG 的公开状态当前返回 `checkin_enabled: false`，因此 `/api/user/checkin` 不是可用的签到入口。站点所说的“登录即送”对应 New API 的 Daily Allowance：面板会话每天首次打开时按站点设置发放额度，不是 API key 能调用的手动签到。当前预设仍只使用模型 API key，不注册网页登录或签到钩子。
+- Elysia 使用 New API 面板与 `panelKind: "elysia"`，模型网关为 `https://elysia.h-e.top/v1`。
+  签到调用 `GET/POST /api/user/checkin`，读取 `enabled`、`min_quota`、`max_quota`、`checked_in_today`、
+  `total_checkins`，领取奖励取 `quota_awarded`；面板请求需要访问令牌与 `New-Api-User`。每 500,000 原始额度显示为 1 火花。
+  密钥列表按分页返回的唯一有效 ID 计数判断是否完整；异常分页、重复页或格式异常时不会误判为“未创建新密钥”，创建后复查异常会单独提示密钥已创建但重新读取失败。
+  领取连接中断仅对连接级异常使用该提示，非连接异常单独提示请求异常，均保留“领取结果尚未确认，未重复发送领取请求”。CDP 超时只匹配完整错误消息 `CDP timed out`。
+  网站访问令牌失效或需要 Turnstile 时提示重新登录或到网站手动签到，不绕过验证码。
 - OpenMinds、OmniAI、轻享 AI 与雍和 AI 的网关用量接口不可用时，有网页会话的账号回退读取面板余额和签到状态。
   没有网页会话时显示用量接口错误，不影响模型请求。
 - OpenMinds 和 OmniAI 默认保留调用方的 Responses / Messages 字段及 Claude system，
@@ -333,7 +350,9 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 
 公开页面与脚本核对记录见 [站点接口核对](docs/site-compatibility.md)。
 
-0.6.12 的 25 个测试文件共 489 项离线测试全部通过，加入星驰上游的新客户端身份、GPT-6.3 Astra 参数、连接级单次重试、稳定历史归档边界，以及自定义请求头覆盖自动 UA 的回归验证。FreeGG 和其他站点仍只用模拟接口验证，不能证明真实密钥的模型权限或可用额度。
+0.6.17 新增 Elysia 预设与原生签到，27 个测试文件共 552 项离线测试全部通过。Elysia 的浏览器登录、访问令牌、密钥选取、签到与用量均用模拟 CDP 和模拟响应验证；并补充 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 分页边界/复查/中止与 CDP 超时等离线回归。未使用真实账号登录、领取或模型调用。
+
+0.6.12 的 25 个测试文件共 489 项离线测试全部通过，加入星驰上游的新客户端身份、GPT-6.3 Astra 参数、连接级单次重试（后续版本已取消 Responses POST 的连接级自动重发）、稳定历史归档边界，以及自定义请求头覆盖自动 UA 的回归验证。FreeGG 和其他站点仍只用模拟接口验证，不能证明真实密钥的模型权限或可用额度。
 
 0.6.10 通过 22 个文件中的 463 项离线测试，合入星驰签到后自动清票与开盲盒（`drainLottery`）及用量驱动单步抽奖（`tickLottery`）。此前 0.6.9 已在隔离的 Magpie 插件宿主和模拟站点验证六站的签到与旧设置迁移，并用 Magpie 原生界面代码验证站点开关、账号选择和独立时间。未连接主网关，也未用真实账号验证定时触发和领取。
 
@@ -610,9 +629,10 @@ Claude 的 `max` 不套用 GPT 的 `xhigh` 降级规则。
   上限提高时，缓存到期后重新发送原始历史，直到触及新的上限。这些请求也是实际业务请求，
   不另外发送探测请求。
 - UA 回退和轮次超限各最多重试一次；额度、限流、上下文 token 超限、网络和普通上游错误
-  保留其原有失败结果。错误中没有可用轮数时不猜测上限。
+  保留其原有失败结果，星驰 Responses POST 的连接中断不自动重发（见下）。错误中没有可用轮数时不猜测上限。
 - 流式请求只预读至首个输出事件，最多等待一秒、检查 64 KiB。开头的明确超限可以重试；
   流已经开始转发后，只更新下一次请求的观察值，保留当前的失败事件，不重放已输出的内容或工具调用。
+- 星驰 Responses POST 在 fetch 或流式预读阶段遇到连接中断时，上游可能已接收并处理请求，插件返回明确的中文错误并保留底层错误 code/cause，不自动重发 POST，避免重复生成或重复计费；调用方主动中止仍按原中止错误返回。
 
 **用户轮次和模型回复次数是两种限制。** 上游除了按 user 消息数计算的轮次，还会限制一次请求里
 模型已经回复的次数，例如“当前会话模型已回复 105 轮”。后者在一条用户任务内连续调用工具时也会

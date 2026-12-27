@@ -113,7 +113,12 @@ export async function checkinRequest(adapter, panelBase, action, { token, ua, si
     headers.set("content-type", "application/json")
   }
   if (adapter === "yonghe" || adapter === "qingxiang" && action === "claim") headers.set("content-type", "application/json")
-  const url = new URL(path, panelBase)
+  let base
+  try { base = new URL(panelBase) } catch { throw new TypeError("签到面板地址必须是完整 URL") }
+  if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash) {
+    throw new TypeError("签到面板地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数或片段")
+  }
+  const url = new URL(path, base)
   if (adapter === "nbapi" && action === "status") url.searchParams.set("timezone", "Asia/Shanghai")
   const requestSignal = signal ?? AbortSignal.timeout(10000)
   for (let attempt = 0; ; attempt++) {

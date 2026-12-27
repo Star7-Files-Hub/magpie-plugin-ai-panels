@@ -40,6 +40,7 @@ import { checkinRequest, checkinWindow, performCheckin } from "./site-checkin.mj
 import { legacyAccountOptOut, restoreAccountCheckin, restoreCheckinAction, withAccountCheckin } from "./account-checkin.mjs"
 import { legacyCheckinOptions, readCheckinSchedule } from "./checkin-schedule.mjs"
 import { resolveNinekApiKey, ninekUsage, performNinekCheckin } from "./ninek.mjs"
+import { resolveElysiaApiKey, elysiaUsage, performElysiaCheckin, readElysiaAccessToken, normalizeElysiaUid } from "./elysia.mjs"
 import { freeggUsage, freeggLimits, capFreeggModels, setFreeggProtocols } from "./freegg.mjs"
 import {
   applyRequestHeaders,
@@ -759,6 +760,16 @@ function retryableXingchiRequest(input, init, baseUrl, body) {
   }
 }
 
+const XINGCHI_POST_TRANSPORT_MESSAGE = "星驰 Responses 请求连接中断，上游可能已接收并处理该请求，插件未自动重发以避免重复生成或重复计费；请确认结果后再手动重试"
+
+function xingchiPostTransportError(error) {
+  const detail = String(error?.message ?? error)
+  const wrapped = new Error(`${XINGCHI_POST_TRANSPORT_MESSAGE}（${detail}）`, { cause: error })
+  const code = error?.code ?? error?.cause?.code
+  if (typeof code === "string" && code) wrapped.code = code
+  return wrapped
+}
+
 function itemText(item) {
   const content = item?.content
   if (typeof content === "string") return content
@@ -1026,12 +1037,13 @@ async function persistPanelSession(input, auth, renewed, provider = PROVIDER) {
 async function browserAuthorize({ panelBase, userAgent, site = SITE_PRESETS.xingchi }) {
   const session = await openBrowserSession(site.loginUrl, {
     targetPrefix: `${new URL(site.loginUrl).origin}/`,
-    ...(site.panelKind === "ninek" ? { sessionKind: "ninek" } : {}),
+    ...(site.panelKind === "ninek" ? { sessionKind: "ninek" } : site.panelKind === "elysia" ? { sessionKind: "elysia" } : {}),
   })
   return {
     url: "",
-    instructions:
-      `在刚打开的浏览器窗口里登录 ${site.name}（${new URL(site.loginUrl).hostname}），登录完插件会自动接手。`,
+    instructions: site.panelKind === "elysia"
+      ? `请在刚打开的浏览器窗口里使用 LinuxDo 账号登录 ${site.name}（${new URL(site.loginUrl).hostname}），登录完插件会自动接手。`
+      : `在刚打开的浏览器窗口里登录 ${site.name}（${new URL(site.loginUrl).hostname}），登录完插件会自动接手。`,
     method: "auto",
     opened: true,
     callback: async () => {
@@ -1041,6 +1053,24 @@ async function browserAuthorize({ panelBase, userAgent, site = SITE_PRESETS.xing
           return { type: "failed", error: "登录超时了，请重新发起登录" }
         }
         const ua = pickUserAgent(null, userAgent)
+        if (site.panelKind === "elysia") {
+          const uid = normalizeElysiaUid(found.uid ?? found.userId ?? found.accessToken)
+          if (!uid) {
+            return { type: "failed", error: "未能读取 Elysia 用户 ID，请重新使用 LinuxDo 账号登录" }
+          }
+          const accessToken = await readElysiaAccessToken(session, panelBase, uid)
+          const { key, profile } = await resolveElysiaApiKey(panelBase, accessToken, uid, ua)
+          return {
+            type: "success", key,
+            metadata: {
+              sitePreset: site.id, baseUrl: site.baseUrl, panelBaseUrl: panelBase,
+              email: profile.email || found.email || profile.username || `Elysia #${profile.id}`,
+              ...(typeof profile.username === "string" && profile.username.trim() ? { username: profile.username.trim() } : {}),
+              uid: String(profile.id), userId: profile.id,
+              panelToken: accessToken, panelExpiresAt: 0,
+            },
+          }
+        }
         if (site.panelKind === "ninek") {
           const { key, profile } = await resolveNinekApiKey(panelBase, found.accessToken, ua)
           // Only the website JWT expires; the model API key remains usable.
@@ -1544,6 +1574,10 @@ function panelTokenOf(auth) {
   return auth?.panelToken ?? auth?.metadata?.panelToken ?? auth?.metadata?.accessToken ?? ""
 }
 
+function uidOf(auth) {
+  return normalizeElysiaUid(auth?.metadata?.uid ?? auth?.metadata?.userId)
+}
+
 function refreshTokenOf(auth) {
   return auth?.refresh ?? auth?.metadata?.refreshToken ?? ""
 }
@@ -1571,6 +1605,7 @@ export const _internal = {
   parseTokenInput,
   apiKeyOf,
   panelTokenOf,
+  uidOf,
   refreshTokenOf,
   emailOf,
   panelBaseFrom,
@@ -1602,6 +1637,7 @@ async function createSitePlugin(input, options, preset) {
   options = site.settings
   const PROVIDER = site.id
   const isFreegg = site.id === "freegg"
+  const isElysia = site.panelKind === "elysia"
   const isApiKeyOnly = isFreegg || site.apiKeyOnly === true
   // magpie 的配置目录：分组缓存放在那里，插件目录不能放（见 GROUPS_FILE 那段）。
   const magpieDir = String(input?.directory ?? input?.worktree ?? "").trim()
@@ -1686,6 +1722,9 @@ async function createSitePlugin(input, options, preset) {
       if (site.panelKind === "ninek") {
         return performNinekCheckin({ site, token, ua })
       }
+      if (isElysia) {
+        return performElysiaCheckin({ site, token, uid: uidOf(auth), ua })
+      }
       let activeToken = token
       const result = await performCheckin({
         site, token, ua,
@@ -1727,7 +1766,7 @@ async function createSitePlugin(input, options, preset) {
           // 点一下就能登录：起一个浏览器窗口让用户正常登录，
           // 插件用 CDP 把面板的会话令牌取回来。
           type: "oauth",
-          label: `${site.label} ${site.panelKind === "ninek" ? "GitHub / 浏览器登录" : "浏览器登录"}${site.checkin ? "（可自动签到）" : "（面板会话）"}`,
+          label: `${site.label} ${site.panelKind === "ninek" ? "GitHub / 浏览器登录" : isElysia ? "LinuxDo / 浏览器登录" : "浏览器登录"}${site.checkin ? "（可自动签到）" : "（面板会话）"}`,
           authorize: () => browserAuthorize({ panelBase, userAgent, site }),
         }]),
         {
@@ -1777,13 +1816,23 @@ async function createSitePlugin(input, options, preset) {
           type: "api",
           label: `${site.label} 网页令牌${site.checkin ? "（可自动签到）" : "（面板会话）"}`,
           prompts: [
+            ...(isElysia ? [{
+              type: "password",
+              key: "uid",
+              message: "Elysia 用户 ID（登录后 localStorage 的 uid，用作 New-Api-User 请求头）",
+              placeholder: "例如 12345",
+            }] : []),
             {
               type: "password",
               key: "accessToken",
-              message: site.panelKind === "ninek" ? "NineK 网站会话令牌（GitHub 登录后）" : "网页 access_token",
-              placeholder: site.panelKind === "ninek" ? "localStorage 的 imageCreater_token" : "localStorage 的 auth_token",
+              message: site.panelKind === "ninek" ? "NineK 网站会话令牌（GitHub 登录后）"
+                : isElysia ? "Elysia 访问令牌（使用 LinuxDo 账号登录网站后获取；每次获取会重新生成）"
+                : "网页 access_token",
+              placeholder: site.panelKind === "ninek" ? "localStorage 的 imageCreater_token"
+                : isElysia ? "网站返回的访问令牌"
+                : "localStorage 的 auth_token",
             },
-            ...(site.panelKind === "ninek" ? [] : [{
+            ...(site.panelKind === "ninek" || isElysia ? [] : [{
               type: "password",
               key: "refreshToken",
               message: "refresh_token（可选，用于自动续期）",
@@ -1825,6 +1874,28 @@ async function createSitePlugin(input, options, preset) {
 
             if (!accessToken) {
               return { type: "failed", error: "缺少 access_token" }
+            }
+
+            if (isElysia) {
+              const uid = normalizeElysiaUid(inputs?.uid)
+              if (!uid) return { type: "failed", error: "缺少有效的 Elysia 用户 ID" }
+              try {
+                const { key, profile } = await resolveElysiaApiKey(panelBase, accessToken, uid, ua, explicitKey)
+                return {
+                  type: "success", key,
+                  metadata: {
+                    sitePreset: site.id, baseUrl, panelBaseUrl: panelBase,
+                    email: profile.email || profile.username || `Elysia #${profile.id}`,
+                    ...(typeof profile.username === "string" && profile.username.trim() ? { username: profile.username.trim() } : {}),
+                    uid: String(profile.id), userId: profile.id,
+                    panelToken: accessToken,
+                    ...(Object.keys(requestHeaders).length ? { requestHeaders } : {}),
+                    ...(Object.keys(modelApiHeaders.models).length || Object.keys(modelApiHeaders.apis).length ? { modelApiHeaders } : {}),
+                  },
+                }
+              } catch (err) {
+                return { type: "failed", error: String(err?.message ?? err) }
+              }
             }
 
             if (site.panelKind === "ninek") {
@@ -1934,6 +2005,11 @@ async function createSitePlugin(input, options, preset) {
         if (isFreegg) {
           const url = new URL("/api/usage/token/", baseUrl).href
           return freeggUsage(url, key, ua, gatewayRequestHeaders(auth, key, url, "GET"))
+        }
+        if (isElysia) {
+          const url = new URL("/api/usage/token/", baseUrl).href
+          return withCheckinStatus(await elysiaUsage(site, auth, ua, AbortSignal.timeout(15000),
+            gatewayRequestHeaders(auth, key, url, "GET")), auth)
         }
         if (site.panelKind === "ninek") {
           return withCheckinStatus(await ninekUsage(site, auth, ua, AbortSignal.timeout(15000),
@@ -2057,7 +2133,7 @@ async function createSitePlugin(input, options, preset) {
       } : {}),
       // magpie 自己的钩子：账号的会话快过期时由 magpie 调，续期后写回账号。
       // 面板令牌过期不影响网关请求，但签到要用，所以两者都要保住。
-      ...(site.panelKind === "ninek" || isApiKeyOnly ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
+      ...(site.panelKind === "ninek" || isElysia || isApiKeyOnly ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
         if (authMismatch(auth)) return {}
         const refreshToken = refreshTokenOf(auth)
         if (!refreshToken) return {}
@@ -2210,7 +2286,6 @@ async function createSitePlugin(input, options, preset) {
 
             const signal = init?.signal ?? input?.signal
             let uaRetried = false
-            let transportRetried = false
             let turnRetried = false
             for (;;) {
               const sentHistory = scope ? JSON.parse(serialized).input : undefined
@@ -2228,15 +2303,11 @@ async function createSitePlugin(input, options, preset) {
               try {
                 fetched = await fetch(input, { ...init, headers, body, redirect })
               } catch (error) {
-                // 响应头之前的连接失败没有产生上游输出，星驰 Responses 请求可安全重发一次。
-                // 内置服务端工具和后台任务可能有副作用，保持单次发送。
-                const canRetryTransport = site.id === "xingchi" && site.gatewayCompatibility &&
-                  credentialAllowed && replayable && !transportRetried && !signal?.aborted &&
-                  transportFailure(error) && retryableXingchiRequest(input, init, baseUrl, serialized)
-                if (canRetryTransport) {
-                  transportRetried = true
-                  await delay(1200, undefined, signal ? { signal } : undefined)
-                  continue
+                // Responses POST 非幂等：连接中断时上游可能已接收并处理，禁止自动重放。
+                if (site.id === "xingchi" && site.gatewayCompatibility && credentialAllowed &&
+                    !signal?.aborted && transportFailure(error) &&
+                    isXingchiResponsesPost(input, init, baseUrl)) {
+                  throw xingchiPostTransportError(error)
                 }
                 throw error
               }
@@ -2252,15 +2323,12 @@ async function createSitePlugin(input, options, preset) {
                     { peek: (historyPacking && !turnRetried && canPack) || canFallbackUa })
                   : { response: fetched }
               } catch (error) {
-                // 预读阶段尚未向客户端交付输出；连接级断开仍可安全补发一次。
-                const canRetryTransport = site.id === "xingchi" && site.gatewayCompatibility &&
-                  credentialAllowed && replayable && !transportRetried && !signal?.aborted &&
-                  transportFailure(error) && retryableXingchiRequest(input, init, baseUrl, serialized)
-                if (canRetryTransport) {
-                  transportRetried = true
-                  if (fetched.body) await fetched.body.cancel().catch(() => {})
-                  await delay(1200, undefined, signal ? { signal } : undefined)
-                  continue
+                // 预读阶段同样已发送 POST；连接中断时不得自动补发，避免重复处理。
+                if (fetched.body) await fetched.body.cancel().catch(() => {})
+                if (site.id === "xingchi" && site.gatewayCompatibility && credentialAllowed &&
+                    !signal?.aborted && transportFailure(error) &&
+                    isXingchiResponsesPost(input, init, baseUrl)) {
+                  throw xingchiPostTransportError(error)
                 }
                 throw error
               }
@@ -2320,7 +2388,7 @@ async function createSitePlugin(input, options, preset) {
         if (!key) return modelFallback()
         if (authMismatch(auth)) return modelFallback()
         const ua = pickUserAgent(null, userAgent)
-        if (site.panelKind === "ninek" || isApiKeyOnly) {
+        if (site.panelKind === "ninek" || isElysia || isApiKeyOnly) {
           const requestHeaders = gatewayRequestHeaders(auth, key, `${baseUrl}/models`, "GET")
           const rows = await listModelsForKey(key, ua, baseUrl, requestHeaders)
           if (!rows.length) return modelFallback()
@@ -2543,3 +2611,4 @@ export const YonghePlugin = (input, options) => createSitePlugin(input, options,
 export const NineKPlugin = (input, options) => createSitePlugin(input, options, "ninek")
 export const FreeGGPlugin = (input, options) => createSitePlugin(input, options, "freegg")
 export const NbapiPlugin = (input, options) => createSitePlugin(input, options, "nbapi")
+export const ElysiaPlugin = (input, options) => createSitePlugin(input, options, "elysia")

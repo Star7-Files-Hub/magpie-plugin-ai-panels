@@ -14,7 +14,7 @@ const factories = {
 }
 const checkinFactories = { ...factories, nbapi: plugins.NbapiPlugin }
 const legacyFactories = { ...factories, ninek: plugins.NineKPlugin }
-const allFactories = { ...legacyFactories, freegg: plugins.FreeGGPlugin, nbapi: plugins.NbapiPlugin }
+const allFactories = { ...legacyFactories, freegg: plugins.FreeGGPlugin, nbapi: plugins.NbapiPlugin, elysia: plugins.ElysiaPlugin }
 const until = new Date(Date.now() + 86400000).toISOString()
 const stateOf = id => id === "omniai"
   ? { enabled: true, checked_in: false, can_checkin: true, amount: "30.00", streak: 2, next_reset_at: until }
@@ -47,8 +47,8 @@ async function mockFetch(handler, run) {
   try { return await run(calls) } finally { globalThis.fetch = original }
 }
 
-test("主入口注册八个供应商，预设可选，旧顶层站点选项只作用于星驰", async () => {
-  expect(Object.values(plugins).filter(fn => typeof fn === "function")).toHaveLength(8)
+test("主入口注册九个供应商，预设可选，旧顶层站点选项只作用于星驰", async () => {
+  expect(Object.values(plugins).filter(fn => typeof fn === "function")).toHaveLength(9)
   const config = {}
   for (const [id, factory] of Object.entries(allFactories)) {
     const hooks = await factory({}, {})
@@ -61,7 +61,7 @@ test("主入口注册八个供应商，预设可选，旧顶层站点选项只�
     expect(typeof hooks.auth.checkin).toBe(id === "freegg" ? "undefined" : "function")
     expect(hooks.auth.options).toEqual([])
   }
-  expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi"])
+  expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi", "elysia"])
   expect(new Set(Object.values(SITE_PRESETS).map(site => site.icon)).size).toBeGreaterThan(1)
   const existingProvider = { name: "用户自定义的轻享名称", api: "https://custom.example.test/v1" }
   const existingConfig = { provider: { qingxiang: existingProvider } }
@@ -85,7 +85,15 @@ test("主入口注册八个供应商，预设可选，旧顶层站点选项只�
     baseUrl: "https://nbapi.moyuhut.top/v1", panelBaseUrl: "https://nbapi.moyuhut.top",
     panelKind: "newapi", checkin: "nbapi",
   })
+  expect(resolveSitePreset("elysia")).toMatchObject({
+    baseUrl: "https://elysia.h-e.top/v1", panelBaseUrl: "https://elysia.h-e.top",
+    loginUrl: "https://elysia.h-e.top/sign-up?aff=qNIM",
+    panelKind: "elysia", checkin: "elysia",
+  })
   expect(resolveSitePreset("ninek", { sites: { ninek: { baseUrl: "https://ninek.example.test/api/v1" } } }).panelBaseUrl).toBe("https://ninek.example.test")
+  expect(resolveSitePreset("elysia", { sites: { elysia: { baseUrl: "https://elysia.example.test/v1/" } } })).toMatchObject({
+    panelBaseUrl: "https://elysia.example.test", loginUrl: "https://elysia.example.test/login",
+  })
   expect(() => resolveSitePreset("omniai", { presets: ["omnai"] })).toThrow()
   expect(() => resolveSitePreset("omniai", { sites: { omniai: { baseUrl: "https://user:password@example.test" } } })).toThrow()
 })
@@ -309,10 +317,21 @@ test("自定义地址同步到浏览器登录、面板与网关，显式登录 U
   expect(site.panelBaseUrl).toBe("https://gateway.test")
   expect(site.loginUrl).toBe("https://gateway.test/login")
   expect(resolveSitePreset("xingchi").loginUrl).toBe("https://xingchiapi.com/register?aff=Q7WG5PLSS9H5")
+  expect(resolveSitePreset("elysia").loginUrl).toBe("https://elysia.h-e.top/sign-up?aff=qNIM")
   expect(resolveSitePreset("xingchi", { sites: { xingchi: { loginUrl: "https://login.test/register?aff=fixture" } } }).loginUrl).toBe("https://login.test/register?aff=fixture")
   expect(() => resolveSitePreset("xingchi", { sites: { xingchi: { loginUrl: "https://login.test/register#fragment" } } })).toThrow()
   expect(() => resolveSitePreset("xingchi", { sites: { xingchi: { baseUrl: "https://gateway.test/v1?query=1" } } })).toThrow()
   expect(resolveSitePreset("omniai", { sites: { omniai: { panelBaseUrl: "https://panel.test", loginUrl: "https://login.test/login" } } }).loginUrl).toBe("https://login.test/login")
+  for (const id of Object.keys(SITE_PRESETS)) {
+    expect(() => resolveSitePreset(id, { sites: { [id]: { baseUrl: "http://insecure.test/v1" } } }))
+      .toThrow(/HTTPS URL（不允许明文 HTTP）/)
+    expect(() => resolveSitePreset(id, { sites: { [id]: { baseUrl: "http://127.0.0.1:8080/v1" } } }))
+      .toThrow(/HTTPS URL（不允许明文 HTTP）/)
+    expect(() => resolveSitePreset(id, { sites: { [id]: { panelBaseUrl: "http://insecure.test" } } }))
+      .toThrow(/HTTPS URL（不允许明文 HTTP）/)
+    expect(() => resolveSitePreset(id, { sites: { [id]: { loginUrl: "http://insecure.test/login" } } }))
+      .toThrow(/HTTPS URL（不允许明文 HTTP）/)
+  }
 })
 
 for (const [id, factory] of Object.entries(checkinFactories)) {

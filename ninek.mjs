@@ -24,8 +24,8 @@ function nextMidnight() {
 
 function endpoint(base, path) {
   const root = new URL(base)
-  if (!["http:", "https:"].includes(root.protocol) || root.username || root.password || root.search || root.hash) {
-    throw new TypeError("NineK 地址必须是无账号密码和查询参数的 HTTP(S) URL")
+  if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash) {
+    throw new TypeError("NineK 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码和查询参数")
   }
   if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /(?:^|\/)\.\.(?:\/|\?|$)/.test(path)) {
     throw new TypeError("NineK 接口路径无效")

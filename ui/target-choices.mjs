@@ -48,7 +48,7 @@ function apiGroups(options, providerId) {
     if (!["http:", "https:"].includes(base.protocol) || base.search || base.hash || !base.href.startsWith(base.origin + "/")) continue
     const prefix = base.pathname.replace(/\/+$/, "")
     const endpoints = ["responses", "chat/completions", "messages", "models"].map(name => prefix + "/" + name)
-    if (id === "freegg") endpoints.push("/api/usage/token/")
+    if (id === "freegg" || id === "elysia") endpoints.push("/api/usage/token/")
     else endpoints.push(prefix + (id === "ninek" ? "/user/balance" : "/usage"))
     for (const path of endpoints) paths.add(path)
     groups.push({

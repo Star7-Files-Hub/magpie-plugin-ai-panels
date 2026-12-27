@@ -69,7 +69,11 @@ test("NineK 拒绝跨站路径、带凭据地址和取消后的请求", async ()
       [`${site.panelBaseUrl}?route=x`, "/api/user/me"],
       [`${site.panelBaseUrl}/panel`, "/%2e%2e/api/user/me"],
       ["file:///tmp/site", "/api/user/me"],
+      ["http://ninek.example.test", "/api/user/me"],
+      ["http://127.0.0.1:8080", "/api/user/me"],
     ]) await expect(ninekRequest(base, path, { token: session })).rejects.toThrow()
+    await expect(ninekRequest("http://ninek.example.test", "/api/user/me", { token: session }))
+      .rejects.toThrow("NineK 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码和查询参数")
     await expect(ninekRequest(site.panelBaseUrl, "/api/user/me", { token: " " })).rejects.toThrow("缺少")
     const controller = new AbortController()
     controller.abort(Error("fixture cancelled"))
