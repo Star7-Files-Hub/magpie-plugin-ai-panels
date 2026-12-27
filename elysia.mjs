@@ -58,7 +58,7 @@ function nextMidnight() {
 function endpoint(base, path) {
   const root = new URL(base)
   if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash) {
-    throw new TypeError("Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码和查询参数")
+    throw new TypeError("Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
   }
   if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /(?:^|\/)\.\.(?:\/|\?|$)/.test(path)) {
     throw new TypeError("Elysia 接口路径无效")
@@ -70,12 +70,13 @@ function endpoint(base, path) {
   return url
 }
 
-function usageEndpoint(base) {
+export function usageEndpoint(base) {
   const root = new URL(base)
   if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash) {
-    throw new TypeError("Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码和查询参数")
+    throw new TypeError("Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
   }
-  return new URL("/api/usage/token/", root.origin)
+  const prefix = root.pathname.replace(/\/v1\/?$/, "").replace(/\/+$/, "")
+  return endpoint(`${root.origin}${prefix}`, "/api/usage/token/")
 }
 
 export function elysiaExpired(result) {
@@ -181,6 +182,7 @@ export async function resolveElysiaApiKey(panelBase, token, uid, ua, explicitKey
     const list = async (recheck = false) => {
       const formatMessage = recheck ? ELYSIA_KEY_RECHECK_FORMAT : ELYSIA_KEY_LIST_FORMAT
       const incompleteMessage = recheck ? ELYSIA_KEY_RECHECK_INCOMPLETE : ELYSIA_KEY_LIST_INCOMPLETE
+      const failureMessage = recheck ? "Elysia 密钥已创建，但重新读取 API 密钥列表失败" : "读取 Elysia API 密钥列表失败"
       const rows = []
       const seen = new Set()
       let total
@@ -188,7 +190,7 @@ export async function resolveElysiaApiKey(panelBase, token, uid, ua, explicitKey
       for (let page = 1; page <= ELYSIA_KEY_MAX_PAGES; page++) {
         const data = requireSuccess(
           await request(`/api/token/?p=${page}&size=${ELYSIA_KEY_PAGE_SIZE}`),
-          "读取 Elysia API 密钥列表失败",
+          failureMessage,
         )
         if (!object(data) || !Array.isArray(data.items)) throw new Error(formatMessage)
         if (data.total !== undefined && data.total !== null) {
@@ -242,8 +244,9 @@ export async function resolveElysiaApiKey(panelBase, token, uid, ua, explicitKey
       if (!selected) throw new Error("Elysia 密钥已提交创建但未出现在列表中，请在网站确认后重试登录")
     }
     const raw = requireSuccess(await request(`/api/token/${encodeURIComponent(selected.id)}/key`, { method: "POST" }), "读取 Elysia API 密钥失败")
-    if (!nonempty(raw)) throw new Error("Elysia 返回的 API key 格式异常")
-    const value = raw.trim()
+    const rawKey = typeof raw === "string" ? raw : object(raw) && nonempty(raw.key) ? raw.key : ""
+    if (!nonempty(rawKey)) throw new Error("Elysia 返回的 API key 格式异常")
+    const value = rawKey.trim()
     return { key: value.startsWith("sk-") ? value : `sk-${value}`, profile }
   })
   keyLookups.set(scope, current)

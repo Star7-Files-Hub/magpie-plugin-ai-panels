@@ -133,7 +133,7 @@ test("Elysia 面板请求同时发送访问令牌与 New-Api-User，并严格校
   await expect(elysiaRequest(panelBase, "/api/user/self", { token: "token", uid: "abc" })).rejects.toThrow("缺少有效的 Elysia 用户 ID")
   for (const base of ["http://elysia.h-e.top", "ftp://elysia.h-e.top", "https://user:secret@elysia.h-e.top", "https://elysia.h-e.top?x=1", "https://elysia.h-e.top#x"]) {
     await expect(elysiaRequest(base, "/api/user/self", { token: "token", uid: "42" }))
-      .rejects.toThrow("Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码和查询参数")
+      .rejects.toThrow("Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
   }
   for (const path of ["api/user/self", "//evil.test/api", "/api\\evil", "/../evil", "/api/../evil", "https://evil.test/api"]) {
     await expect(elysiaRequest(panelBase, path, { token: "token", uid: "42" })).rejects.toThrow(TypeError)
@@ -395,7 +395,7 @@ test("Elysia 自动选取可用 API 密钥，缺失时创建 magpie 密钥并补
     }
     if (call.url.pathname === "/api/token/3/key") {
       expect(call.method).toBe("POST")
-      return Response.json({ success: true, data: "raw-key" })
+      return Response.json({ success: true, data: { key: "raw-key" } })
     }
     throw Error(`unexpected ${call.method} ${call.url.pathname}`)
   }, async calls => {
@@ -431,7 +431,7 @@ test("Elysia 自动选取可用 API 密钥，缺失时创建 magpie 密钥并补
       })
       return Response.json({ success: true, message: "" })
     }
-    if (call.url.pathname === "/api/token/9/key") return Response.json({ success: true, data: "new-raw" })
+    if (call.url.pathname === "/api/token/9/key") return Response.json({ success: true, data: { key: "new-raw" } })
     throw Error(`unexpected ${call.method} ${call.url.pathname}`)
   }, async calls => {
     const result = await resolveElysiaApiKey(panelBase, "create-token", "42", undefined)
@@ -472,7 +472,7 @@ test("Elysia API 密钥列表按页读取，跨页复用 magpie 密钥且分页�
         items: page === 1 ? firstPage : page === 2 ? secondPage : [], total: 101, page, page_size: 100,
       } })
     }
-    if (call.url.pathname === "/api/token/101/key" && call.method === "POST") return Response.json({ success: true, data: "page-two-key" })
+    if (call.url.pathname === "/api/token/101/key" && call.method === "POST") return Response.json({ success: true, data: { key: "page-two-key" } })
     throw Error(`unexpected ${call.method} ${call.url.pathname}`)
   }, async calls => {
     const result = await resolveElysiaApiKey(panelBase, "paged-token", "42", undefined)
@@ -497,7 +497,7 @@ test("Elysia API 密钥列表按页读取，跨页复用 magpie 密钥且分页�
       listReads++
       return Response.json({ success: true, data: { items: fullPage, total: 100, page: 1, page_size: 100 } })
     }
-    if (call.url.pathname === "/api/token/51/key") return Response.json({ success: true, data: "full-page-key" })
+    if (call.url.pathname === "/api/token/51/key") return Response.json({ success: true, data: { key: "full-page-key" } })
     throw Error(`unexpected ${call.method} ${call.url.pathname}`)
   }, async calls => {
     expect((await resolveElysiaApiKey(panelBase, "full-page-token", "42", undefined)).key).toBe("sk-full-page-key")
@@ -554,7 +554,7 @@ test("Elysia API 密钥列表严格处理 page_size、total、空页、无效 ID
         return Response.json({ success: true, message: "" })
       }
       if (call.method === "POST" && /^\/api\/token\/[^/]+\/key$/.test(call.url.pathname)) {
-        return Response.json({ success: true, data: "boundary-key" })
+        return Response.json({ success: true, data: { key: "boundary-key" } })
       }
       throw Error(`unexpected ${call.method} ${call.url.pathname}`)
     }, async calls => {
@@ -714,6 +714,82 @@ test("Elysia API 密钥列表严格处理 page_size、total、空页、无效 ID
       expect(calls.some(call => call.url.pathname.endsWith("/key"))).toBe(false)
     })
   }
+
+  {
+    let lists = 0
+    await mockFetch(call => {
+      if (call.url.pathname === "/api/user/self") return Response.json({ success: true, data: profile })
+      if (call.url.pathname === "/api/token/" && call.method === "GET") {
+        lists++
+        if (lists === 1) return Response.json({ success: true, data: { items: [], total: 0 } })
+        return Response.json({ success: false, message: "recheck failed" })
+      }
+      if (call.url.pathname === "/api/token/" && call.method === "POST") return Response.json({ success: true, message: "" })
+      throw Error(`unexpected ${call.method} ${call.url.pathname}`)
+    }, async calls => {
+      const error = await resolveElysiaApiKey(panelBase, "recheck-failed-token", "42", undefined).then(() => null, value => value)
+      expect(error?.message).toBe("Elysia 密钥已创建，但重新读取 API 密钥列表失败：recheck failed")
+      expect(calls.filter(call => call.method === "POST" && call.url.pathname === "/api/token/")).toHaveLength(1)
+      expect(calls.some(call => call.url.pathname.endsWith("/key"))).toBe(false)
+    })
+  }
+})
+
+test("Elysia API 密钥列表分页边界：后页 total 增长与 page_size 变化时继续读取完整列表", async () => {
+  const unusable = id => ({ id, name: "other", status: 2, expired_time: -1, unlimited_quota: true })
+  const usable = id => ({ id, name: "magpie", status: 1, expired_time: -1, unlimited_quota: true })
+
+  await mockFetch(call => {
+    if (call.url.pathname === "/api/user/self") return Response.json({ success: true, data: profile })
+    if (call.url.pathname === "/api/token/" && call.method === "GET") {
+      const page = Number(call.url.searchParams.get("p"))
+      if (page === 1) return Response.json({ success: true, data: {
+        items: Array.from({ length: 100 }, (_, i) => unusable(i + 1)), total: 150, page_size: 100,
+      } })
+      if (page === 2) return Response.json({ success: true, data: {
+        items: Array.from({ length: 100 }, (_, i) => unusable(101 + i)), total: 250, page_size: 100,
+      } })
+      if (page === 3) return Response.json({ success: true, data: {
+        items: [...Array.from({ length: 49 }, (_, i) => unusable(201 + i)), usable(250)], total: 250, page_size: 100,
+      } })
+      return Response.json({ success: true, data: { items: [], total: 250, page_size: 100 } })
+    }
+    if (call.url.pathname === "/api/token/250/key" && call.method === "POST") {
+      return Response.json({ success: true, data: { key: "growth-key" } })
+    }
+    throw Error(`unexpected ${call.method} ${call.url.pathname}`)
+  }, async calls => {
+    const result = await resolveElysiaApiKey(panelBase, "total-growth-token", "42", undefined)
+    expect(result.key).toBe("sk-growth-key")
+    expect(calls.filter(call => call.method === "GET" && call.url.pathname === "/api/token/").map(call => Number(call.url.searchParams.get("p")))).toEqual([1, 2, 3])
+    expect(calls.some(call => call.method === "POST" && call.url.pathname === "/api/token/")).toBe(false)
+  })
+
+  await mockFetch(call => {
+    if (call.url.pathname === "/api/user/self") return Response.json({ success: true, data: profile })
+    if (call.url.pathname === "/api/token/" && call.method === "GET") {
+      const page = Number(call.url.searchParams.get("p"))
+      if (page === 1) return Response.json({ success: true, data: {
+        items: Array.from({ length: 100 }, (_, i) => unusable(i + 1)), page_size: 100,
+      } })
+      if (page === 2) return Response.json({ success: true, data: {
+        items: Array.from({ length: 50 }, (_, i) => unusable(101 + i)), page_size: 50,
+      } })
+      if (page === 3) return Response.json({ success: true, data: {
+        items: [...Array.from({ length: 49 }, (_, i) => unusable(151 + i)), usable(200)], page_size: 50,
+      } })
+      return Response.json({ success: true, data: { items: [], page_size: 50 } })
+    }
+    if (call.url.pathname === "/api/token/200/key" && call.method === "POST") {
+      return Response.json({ success: true, data: { key: "page-size-key" } })
+    }
+    throw Error(`unexpected ${call.method} ${call.url.pathname}`)
+  }, async calls => {
+    const result = await resolveElysiaApiKey(panelBase, "page-size-change-token", "42", undefined)
+    expect(result.key).toBe("sk-page-size-key")
+    expect(calls.filter(call => call.method === "GET" && call.url.pathname === "/api/token/").map(call => Number(call.url.searchParams.get("p")))).toEqual([1, 2, 3, 4])
+    expect(calls.some(call => call.method === "POST" && call.url.pathname === "/api/token/")).toBe(false)
+  })
 })
 
 test("Elysia API 密钥解析拒绝无效令牌、资料异常、列表异常和密钥响应异常", async () => {
@@ -741,14 +817,16 @@ test("Elysia API 密钥解析拒绝无效令牌、资料异常、列表异常和
       expect(calls.filter(call => call.method === "POST")).toHaveLength(0)
     })
   }
-  await mockFetch(call => {
-    if (call.url.pathname === "/api/user/self") return Response.json({ success: true, data: profile })
-    if (call.url.pathname === "/api/token/") return Response.json({ success: true, data: { items: [{ id: 9, name: "magpie", status: 1, expired_time: -1, unlimited_quota: true }] } })
-    if (call.url.pathname === "/api/token/9/key") return Response.json({ success: true, data: "" })
-    throw Error(`unexpected ${call.url.pathname}`)
-  }, async () => {
-    await expect(resolveElysiaApiKey(panelBase, "empty-key-token", "42", undefined)).rejects.toThrow("Elysia 返回的 API key 格式异常")
-  })
+  for (const [index, data] of [{}, { key: "" }, { key: "   " }, { key: 123 }, "", [], null].entries()) {
+    await mockFetch(call => {
+      if (call.url.pathname === "/api/user/self") return Response.json({ success: true, data: profile })
+      if (call.url.pathname === "/api/token/") return Response.json({ success: true, data: { items: [{ id: 9, name: "magpie", status: 1, expired_time: -1, unlimited_quota: true }] } })
+      if (call.url.pathname === "/api/token/9/key") return Response.json({ success: true, data })
+      throw Error(`unexpected ${call.url.pathname}`)
+    }, async () => {
+      await expect(resolveElysiaApiKey(panelBase, `bad-key-token-${index}`, "42", undefined)).rejects.toThrow("Elysia 返回的 API key 格式异常")
+    })
+  }
   await mockFetch(call => {
     if (call.url.pathname === "/api/user/self") return Response.json({ success: true, data: profile })
     if (call.url.pathname === "/api/token/") return Response.json({ success: true, data: { items: [{ id: 9, name: "magpie", status: 1, expired_time: -1, unlimited_quota: true }] } })
@@ -770,7 +848,7 @@ test("Elysia 并发解析同一面板会话时串行执行，前一次失败不�
     active--
     if (call.url.pathname === "/api/user/self") return Response.json({ success: true, data: profile })
     if (call.url.pathname === "/api/token/") return Response.json({ success: true, data: { items: [{ id: 9, name: "magpie", status: 1, expired_time: -1, unlimited_quota: true }] } })
-    if (call.url.pathname === "/api/token/9/key") return Response.json({ success: true, data: "serial-key" })
+    if (call.url.pathname === "/api/token/9/key") return Response.json({ success: true, data: { key: "serial-key" } })
     throw Error(`unexpected ${call.url.pathname}`)
   }, async () => {
     const results = await Promise.all([
@@ -792,7 +870,7 @@ test("Elysia 并发解析同一面板会话时串行执行，前一次失败不�
       return Response.json({ success: true, data: profile })
     }
     if (call.url.pathname === "/api/token/") return Response.json({ success: true, data: { items: [{ id: 9, name: "magpie", status: 1, expired_time: -1, unlimited_quota: true }] } })
-    if (call.url.pathname === "/api/token/9/key") return Response.json({ success: true, data: "retry-key" })
+    if (call.url.pathname === "/api/token/9/key") return Response.json({ success: true, data: { key: "retry-key" } })
     throw Error(`unexpected ${call.url.pathname}`)
   }, async () => {
     const results = await Promise.allSettled([
@@ -1302,6 +1380,17 @@ test("Elysia API key 用量读取 /api/usage/token/，区分限额与不限额�
     expect(reading.windows[0].used).toBeCloseTo(100 / 3)
     expect(calls).toHaveLength(1)
   })
+  await mockFetch(call => {
+    expect(call.url.href).toBe("https://gateway.example.test/prefix/api/usage/token/")
+    expect(call.method).toBe("GET")
+    expect(call.headers.get("authorization")).toBe("Bearer sk-model-key")
+    return Response.json({ code: true, data: { total_used: 500000, total_available: 1000000, unlimited_quota: false } })
+  }, async calls => {
+    const reading = await elysiaUsage({ baseUrl: "https://gateway.example.test/prefix/v1" }, apiAuth, "FixtureUA/1")
+    expect(reading.balance).toBe("2 火花")
+    expect(reading.error).toBeUndefined()
+    expect(calls).toHaveLength(1)
+  })
   for (const data of [
     { object: "token_usage", total_used: 250000, total_available: 0, unlimited_quota: true },
     { object: "token_usage", total_used: 0, unlimited_quota: true },
@@ -1340,9 +1429,11 @@ test("Elysia API key 用量读取 /api/usage/token/，区分限额与不限额�
   await mockFetch(() => { throw Error("must not fetch") }, async calls => {
     expect(await elysiaUsage(site, { type: "api", key: "" }, "FixtureUA/1")).toEqual({ windows: [], error: "没有登录 Elysia" })
     expect(await elysiaUsage({ baseUrl: "https://user:secret@elysia.h-e.top/v1" }, apiAuth, "FixtureUA/1"))
-      .toEqual({ windows: [], error: "读取 Elysia 密钥用量失败：Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码和查询参数" })
+      .toEqual({ windows: [], error: "读取 Elysia 密钥用量失败：Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段" })
     expect(await elysiaUsage({ baseUrl: "http://elysia.h-e.top/v1" }, apiAuth, "FixtureUA/1"))
-      .toEqual({ windows: [], error: "读取 Elysia 密钥用量失败：Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码和查询参数" })
+      .toEqual({ windows: [], error: "读取 Elysia 密钥用量失败：Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段" })
+    expect(await elysiaUsage({ baseUrl: "https://elysia.h-e.top/v1#fragment" }, apiAuth, "FixtureUA/1"))
+      .toEqual({ windows: [], error: "读取 Elysia 密钥用量失败：Elysia 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段" })
     expect(calls).toHaveLength(0)
   })
 })
@@ -1498,6 +1589,24 @@ test("Elysia 插件用量为面板账号添加签到调度，API key 账号只�
     expect(reading.windows.map(window => window.name)).toEqual(["密钥额度"])
     expect(calls).toHaveLength(1)
   })
+
+  const prefixHooks = await ElysiaPlugin({}, {
+    sites: { elysia: { baseUrl: "https://gateway.example.test/prefix/v1" } },
+    modelApiHeaders: { apis: { "GET /prefix/api/usage/token/": { "X-Prefix-Route": "prefix" } } },
+  })
+  const prefixAuth = {
+    type: "api", key: "sk-model-key",
+    metadata: { sitePreset: "elysia", baseUrl: "https://gateway.example.test/prefix/v1", panelBaseUrl: "https://gateway.example.test/prefix" },
+  }
+  await mockFetch(call => {
+    expect(call.url.href).toBe("https://gateway.example.test/prefix/api/usage/token/")
+    expect(call.headers.get("x-prefix-route")).toBe("prefix")
+    return Response.json({ code: true, data: { total_used: 500000, total_available: 1000000, unlimited_quota: false } })
+  }, async calls => {
+    const reading = await prefixHooks.auth.usage(async () => prefixAuth)
+    expect(reading.balance).toBe("2 火花")
+    expect(calls).toHaveLength(1)
+  })
 })
 
 test("Elysia 网页令牌登录把访问令牌、uid 与模型 API key 分开保存", async () => {
@@ -1510,7 +1619,7 @@ test("Elysia 网页令牌登录把访问令牌、uid 与模型 API key 分开保
     expect(call.init.redirect).toBe("error")
     if (call.url.pathname === "/api/user/self") return Response.json({ success: true, data: profile })
     if (call.url.pathname === "/api/token/") return Response.json({ success: true, data: { items: [{ id: 7, name: "magpie", status: 1, expired_time: -1, unlimited_quota: true }] } })
-    if (call.url.pathname === "/api/token/7/key") return Response.json({ success: true, data: "raw-key" })
+    if (call.url.pathname === "/api/token/7/key") return Response.json({ success: true, data: { key: "raw-key" } })
     throw Error(`unexpected ${call.method} ${call.url.pathname}`)
   }, async calls => {
     const saved = await hooks.auth.methods[2].authorize({
@@ -1675,7 +1784,7 @@ test("Elysia 浏览器登录回调使用指定注册链接，明确提示 LinuxD
       }
       if (url.pathname === "/api/token/7/key") {
         assert.equal(init.method, "POST");
-        return Response.json({ success: true, data: "fixture-raw-key" });
+        return Response.json({ success: true, data: { key: "fixture-raw-key" } });
       }
       throw Error("Unexpected request: " + url.pathname);
     };

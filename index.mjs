@@ -40,7 +40,7 @@ import { checkinRequest, checkinWindow, performCheckin } from "./site-checkin.mj
 import { legacyAccountOptOut, restoreAccountCheckin, restoreCheckinAction, withAccountCheckin } from "./account-checkin.mjs"
 import { legacyCheckinOptions, readCheckinSchedule } from "./checkin-schedule.mjs"
 import { resolveNinekApiKey, ninekUsage, performNinekCheckin } from "./ninek.mjs"
-import { resolveElysiaApiKey, elysiaUsage, performElysiaCheckin, readElysiaAccessToken, normalizeElysiaUid } from "./elysia.mjs"
+import { resolveElysiaApiKey, elysiaUsage, usageEndpoint as elysiaUsageEndpoint, performElysiaCheckin, readElysiaAccessToken, normalizeElysiaUid } from "./elysia.mjs"
 import { freeggUsage, freeggLimits, capFreeggModels, setFreeggProtocols } from "./freegg.mjs"
 import {
   applyRequestHeaders,
@@ -715,8 +715,8 @@ function looksLikeClientRejection(text) {
   return value.length > 0 && CLIENT_REJECTION_MARKERS.some(marker => value.includes(marker))
 }
 
-// 宿主转发层常把连接在响应头前断开折成 reqwest 文案；这种情况没有收到
-// 上游输出，具备可重放条件时只补发一次。
+// 星驰 Responses POST 非幂等，无法确认上游是否已处理；命中这些连接中断标记时
+// 只给出未自动重发提示，不得据此自动重放请求。
 const TRANSPORT_FAILURE_MARKERS = [
   "connection reset",
   "connection closed",
@@ -725,12 +725,15 @@ const TRANSPORT_FAILURE_MARKERS = [
   "broken pipe",
   "econnreset",
   "econnaborted",
+  "econnrefused",
   "sendrequest",
+  "und_err_socket",
+  "other side closed",
 ]
 
 function transportFailure(error) {
-  if (["AbortError", "TimeoutError"].includes(error?.name)) return false
-  const text = `${error?.cause?.code ?? ""} ${error?.code ?? ""} ${error?.message ?? ""}`.toLowerCase()
+  if ([error?.name, error?.cause?.name].some(name => name === "AbortError" || name === "TimeoutError")) return false
+  const text = `${error?.cause?.code ?? ""} ${error?.cause?.message ?? ""} ${error?.code ?? ""} ${error?.message ?? ""}`.toLowerCase()
   return TRANSPORT_FAILURE_MARKERS.some(marker => text.includes(marker))
 }
 
@@ -741,20 +744,6 @@ function isXingchiResponsesPost(input, init, baseUrl) {
     const path = base.pathname.replace(/\/$/, "")
     return url.origin === base.origin && url.pathname === `${path}/responses` &&
       String(init?.method ?? input?.method ?? "GET").toUpperCase() === "POST"
-  } catch {
-    return false
-  }
-}
-
-function retryableXingchiRequest(input, init, baseUrl, body) {
-  if (!isXingchiResponsesPost(input, init, baseUrl)) return false
-  try {
-    const parsed = JSON.parse(body)
-    return /^gpt-/i.test(parsed?.model ?? "") &&
-      (typeof parsed.input === "string" || Array.isArray(parsed.input)) &&
-      (parsed.tools === undefined || Array.isArray(parsed.tools) &&
-        parsed.tools.every(tool => tool?.type === "function")) &&
-      !parsed.background
   } catch {
     return false
   }
@@ -1627,7 +1616,6 @@ export const _internal = {
   requestUserAgent,
   looksLikeClientRejection,
   transportFailure,
-  retryableXingchiRequest,
   fallbackModels,
 }
 
@@ -2007,7 +1995,7 @@ async function createSitePlugin(input, options, preset) {
           return freeggUsage(url, key, ua, gatewayRequestHeaders(auth, key, url, "GET"))
         }
         if (isElysia) {
-          const url = new URL("/api/usage/token/", baseUrl).href
+          const url = elysiaUsageEndpoint(baseUrl).href
           return withCheckinStatus(await elysiaUsage(site, auth, ua, AbortSignal.timeout(15000),
             gatewayRequestHeaders(auth, key, url, "GET")), auth)
         }
@@ -2339,7 +2327,19 @@ async function createSitePlugin(input, options, preset) {
               if (replayable && feedback === undefined &&
                   !res.headers.get("content-type")?.includes("text/event-stream") &&
                   (!res.ok || res.headers.get("content-type")?.includes("application/json"))) {
-                const peek = await res.clone().text()
+                let peek
+                try {
+                  peek = await res.clone().text()
+                } catch (error) {
+                  // JSON 正文读取阶段同样已发送 POST；连接中断时不得自动重放。
+                  if (res.body) await res.body.cancel().catch(() => {})
+                  if (site.id === "xingchi" && site.gatewayCompatibility && credentialAllowed &&
+                      !signal?.aborted && transportFailure(error) &&
+                      isXingchiResponsesPost(input, init, baseUrl)) {
+                    throw xingchiPostTransportError(error)
+                  }
+                  throw error
+                }
                 // 两种网关拒绝各重试一次；不重试配额、网络或普通上游失败。
                 clientNotAllowed ||= looksLikeClientRejection(peek)
                 let error

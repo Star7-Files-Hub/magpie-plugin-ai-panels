@@ -9,11 +9,12 @@ async function loader(options = {}) {
   return plugin.auth.loader(async () => ({ type: "api", key: "fixture-key" }))
 }
 
-function send(client, payload = body) {
+function send(client, payload = body, init = {}) {
   return client.fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: payload,
+    ...init,
   })
 }
 
@@ -30,6 +31,12 @@ async function withFetch(transport, check) {
 function resetError(code = "ECONNRESET") {
   const error = new TypeError("fetch failed")
   error.code = code
+  return error
+}
+
+function undiciError(message = "other side closed", code = "UND_ERR_SOCKET") {
+  const error = new TypeError("fetch failed")
+  error.cause = Object.assign(new Error(message), { name: "SocketError", code })
   return error
 }
 
@@ -144,8 +151,80 @@ test("Codex 模型被拒绝时不降级到 OpenCode", async () => {
   })
 })
 
-test("传输错误识别排除 AbortError/TimeoutError", () => {
+test("星驰 Responses 识别 undici SocketError 连接中断形状且不重放", async () => {
+  for (const error of [
+    undiciError(),
+    (() => {
+      const value = new TypeError("fetch failed")
+      value.cause = Object.assign(new Error("socket failed"), { code: "UND_ERR_SOCKET" })
+      return value
+    })(),
+    (() => {
+      const value = new TypeError("fetch failed")
+      value.cause = Object.assign(new Error("other side closed"), { name: "SocketError" })
+      return value
+    })(),
+  ]) {
+    let calls = 0
+    await withFetch(async () => { calls++; throw error }, async () => {
+      const failed = await send(await loader()).then(() => null, value => value)
+      expect(failed).toBeInstanceOf(Error)
+      expect(failed?.message).toContain("星驰 Responses 请求连接中断")
+      expect(failed?.message).toContain("上游可能已接收并处理该请求")
+      expect(failed?.message).toContain("未自动重发")
+      expect(failed?.code).toBe(error.cause.code)
+      expect(failed?.cause).toBe(error)
+      expect(calls).toBe(1)
+    })
+  }
+})
+
+test("请求已取消时连接错误保持原样，不包装为未重发提示", async () => {
+  let calls = 0
+  const controller = new AbortController()
+  controller.abort()
+  const error = resetError()
+  await withFetch(async () => { calls++; throw error }, async () => {
+    const failed = await send(await loader(), body, { signal: controller.signal }).then(() => null, value => value)
+    expect(failed).toBe(error)
+    expect(failed?.message).toBe("fetch failed")
+    expect(failed?.message).not.toContain("未自动重发")
+    expect(failed?.code).toBe("ECONNRESET")
+    expect(calls).toBe(1)
+  })
+})
+
+test("星驰 Responses 读取 JSON 正文中断时不重放并给出未重发提示", async () => {
+  let calls = 0
+  const error = undiciError()
+  await withFetch(async () => {
+    calls++
+    const stream = new ReadableStream({
+      pull() { throw error },
+    })
+    return new Response(stream, { status: 200, headers: { "content-type": "application/json" } })
+  }, async () => {
+    const failed = await send(await loader()).then(() => null, value => value)
+    expect(failed).toBeInstanceOf(Error)
+    expect(failed?.message).toContain("星驰 Responses 请求连接中断")
+    expect(failed?.message).toContain("上游可能已接收并处理该请求")
+    expect(failed?.message).toContain("未自动重发")
+    expect(failed?.code).toBe("UND_ERR_SOCKET")
+    expect(failed?.cause).toBe(error)
+    expect(calls).toBe(1)
+  })
+})
+
+test("传输错误识别排除 AbortError/TimeoutError 并覆盖 undici 形状", () => {
   expect(_internal.transportFailure(Object.assign(new Error("connection reset"), { name: "AbortError" }))).toBe(false)
   expect(_internal.transportFailure(Object.assign(new Error("connection reset"), { name: "TimeoutError" }))).toBe(false)
+  const causeAbort = new TypeError("fetch failed")
+  causeAbort.cause = Object.assign(new Error("connection reset"), { name: "AbortError" })
+  expect(_internal.transportFailure(causeAbort)).toBe(false)
+  const causeTimeout = new TypeError("fetch failed")
+  causeTimeout.cause = Object.assign(new Error("other side closed"), { name: "TimeoutError" })
+  expect(_internal.transportFailure(causeTimeout)).toBe(false)
   expect(_internal.transportFailure(resetError())).toBe(true)
+  expect(_internal.transportFailure(undiciError())).toBe(true)
+  expect(_internal.transportFailure(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }))).toBe(true)
 })
