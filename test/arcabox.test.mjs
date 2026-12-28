@@ -9,7 +9,6 @@ import {
   arcaboxRequest,
   normalizeArcaboxCheckin,
   performArcaboxCheckin,
-  readArcaboxCheckinStatus,
 } from "../arcabox.mjs"
 import { ArcaboxPlugin } from "../index.mjs"
 import { SITE_PRESETS, resolveSitePreset } from "../site-presets.mjs"
@@ -105,27 +104,37 @@ test("Arcabox 预设注册方舟Ai 站点、精确邀请注册链接、三种登
 test("Arcabox 面板请求发送 Bearer 与 X-User-UI-Request，严格校验地址和路径", async () => {
   await mockFetch(() => { throw Error("must not fetch") }, async calls => {
     await expect(arcaboxRequest(panelBase, ARCABOX_CHECKIN_PATH, { token: "  " })).rejects.toThrow("缺少 Arcabox 访问令牌")
+    for (const token of ["bad token", "bad\r\nX-Leak: arcabox-access", "arcabox-access令牌", "bad\x00token"]) {
+      const failure = await arcaboxRequest(panelBase, ARCABOX_CHECKIN_PATH, { token }).then(() => null, error => error)
+      expect(failure).toBeInstanceOf(TypeError)
+      expect(failure.message).toBe("Arcabox 访问令牌格式无效")
+      expect(failure.message).not.toContain(token.trim())
+    }
+    for (const base of [
+      "http://arcabox.org", "ftp://arcabox.org",
+      `https://user:${"pw"}@arcabox.org`,
+      "https://arcabox.org?x=1", "https://arcabox.org#x",
+      "https://arcabox.org?", "https://arcabox.org#",
+      "https://arcabox.org/api/%2e%2e/evil",
+    ]) {
+      await expect(arcaboxRequest(base, ARCABOX_CHECKIN_PATH, { token: "arcabox-access" }))
+        .rejects.toThrow("Arcabox 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
+    }
+    for (const path of [
+      "api/v1/user/checkin", "//evil.test/api", "/api\\evil", "/../evil", "/api/../evil",
+      "/api/v1?x=1", "/api/v1#x", "/api/v1?", "/api/v1#", "https://evil.test/api", "",
+      "/api/%2e%2e/evil", "/api/%2E%2E/evil", "/api%2f..%2fevil", "/api/%5c..%5cevil",
+      "/api/%00evil", "/api/%0aevil", "/api/evil\x00", "/api/evil\n",
+    ]) {
+      await expect(arcaboxRequest(panelBase, path, { token: "arcabox-access" }))
+        .rejects.toThrow("Arcabox 接口路径无效")
+    }
     const aborted = new AbortController()
     aborted.abort(new Error("stopped"))
     await expect(arcaboxRequest(panelBase, ARCABOX_CHECKIN_PATH, { token: "arcabox-access", signal: aborted.signal }))
       .rejects.toThrow("stopped")
     expect(calls).toHaveLength(0)
   })
-  for (const base of [
-    "http://arcabox.org", "ftp://arcabox.org",
-    `https://user:${"pw"}@arcabox.org`,
-    "https://arcabox.org?x=1", "https://arcabox.org#x",
-  ]) {
-    await expect(arcaboxRequest(base, ARCABOX_CHECKIN_PATH, { token: "arcabox-access" }))
-      .rejects.toThrow("Arcabox 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
-  }
-  for (const path of [
-    "api/v1/user/checkin", "//evil.test/api", "/api\\evil", "/../evil", "/api/../evil",
-    "/api/v1?x=1", "/api/v1#x", "https://evil.test/api", "",
-  ]) {
-    await expect(arcaboxRequest(panelBase, path, { token: "arcabox-access" }))
-      .rejects.toThrow("Arcabox 接口路径无效")
-  }
 
   const controller = new AbortController()
   await mockFetch(call => {
@@ -198,12 +207,16 @@ test("Arcabox 面板请求发送 Bearer 与 X-User-UI-Request，严格校验地�
   for (const result of [
     { status: 401 }, { code: "UNAUTHORIZED" }, { code: "UNAUTHENTICATED" }, { code: "TOKEN_EXPIRED" },
     { code: "INVALID_TOKEN" }, { code: "AUTH_REQUIRED" },
+    { status: 200, reason: "TOKEN_EXPIRED" }, { code: 1, reason: "INVALID_TOKEN" },
+    { status: 200, reason: "AUTH_REQUIRED" }, { status: 403, reason: "TOKEN_EXPIRED", message: "denied" },
     { message: "Unauthorized" }, { message: "invalid access token" }, { message: "invalid token" },
     { message: "token expired" }, { message: "not logged in" }, { message: "missing authorization header" },
   ]) expect(arcaboxExpired(result)).toBe(true)
   for (const result of [
     null, {}, { status: 403, message: "Forbidden" }, { status: 200, code: 0, message: "success" },
     { status: 200, message: "Already checked in today" }, { status: 200, message: "Turnstile required" },
+    { status: 200, message: "Turnstile token expired" }, { status: 400, reason: "CAPTCHA_TOKEN_EXPIRED", message: "captcha token expired" },
+    { status: 200, code: "TURNSTILE_TOKEN_EXPIRED", message: "verification failed" },
   ]) expect(arcaboxExpired(result)).toBe(false)
 })
 
@@ -225,12 +238,39 @@ test("Arcabox 签到状态解析与用量窗口严格校验字段与日期", () 
     rechargeRequired: 10, qualifyingRecharge: 2,
   })
   const disabled = normalizeArcaboxCheckin({ enabled: false })
-  expect(disabled).toMatchObject({ enabled: false, eligible: false, done: false, canClaim: false, entries: [] })
-  expect(disabled.todayAmount).toBeUndefined()
-  expect(normalizeArcaboxCheckin({ enabled: false, entries: null, date: null, eligible: null, checked_in: null }))
-    .toMatchObject({ enabled: false, done: false, entries: [] })
+  expect(disabled).toEqual({
+    enabled: false, eligible: false, done: false, canClaim: false,
+    date: undefined, registeredDate: undefined, entries: [], todayAmount: undefined,
+    monthlyCount: undefined, invited: undefined, legacyAccess: undefined,
+    rechargeRequired: undefined, qualifyingRecharge: undefined, cards: undefined,
+    invitationEnabled: undefined,
+  })
+  expect(normalizeArcaboxCheckin({
+    enabled: false, entries: null, date: null, eligible: null, checked_in: null,
+  })).toEqual(disabled)
+  expect(normalizeArcaboxCheckin({
+    enabled: false, date: "", registered_date: "", cards: "bad", entries: "bad", eligible: "yes",
+  })).toEqual(disabled)
   expect(normalizeArcaboxCheckin(stateData({ monthly_count: "3", cards: "2", invited: "4" })))
     .toMatchObject({ monthlyCount: 3, cards: 2, invited: 4 })
+  expect(normalizeArcaboxCheckin(stateData({ registered_date: "" })).registeredDate).toBeUndefined()
+  const zeroDate = normalizeArcaboxCheckin(stateData({ date: "" }))
+  expect(zeroDate).toMatchObject({ enabled: true, eligible: true, done: false, canClaim: true })
+  expect(zeroDate.date).toBeUndefined()
+  expect(zeroDate.registeredDate).toBe("2026-12-01")
+  expect(zeroDate.todayAmount).toBeUndefined()
+  const degraded = normalizeArcaboxCheckin(stateData({
+    monthly_count: "x", invited: -1, cards: 1.5, legacy_access: "false",
+    recharge_required: -1, qualifying_recharge: "x", invitation_enabled: 1,
+  }))
+  expect(degraded).toMatchObject({ enabled: true, date: "2026-12-28", todayAmount: undefined })
+  expect(degraded.monthlyCount).toBeUndefined()
+  expect(degraded.invited).toBeUndefined()
+  expect(degraded.cards).toBeUndefined()
+  expect(degraded.legacyAccess).toBeUndefined()
+  expect(degraded.rechargeRequired).toBeUndefined()
+  expect(degraded.qualifyingRecharge).toBeUndefined()
+  expect(degraded.invitationEnabled).toBeUndefined()
 
   for (const invalid of [
     null, [], {}, { enabled: "true" },
@@ -243,10 +283,6 @@ test("Arcabox 签到状态解析与用量窗口严格校验字段与日期", () 
     stateData({ entries: [{ date: "2026-12-28", amount: "abc" }] }),
     stateData({ entries: [{ date: "2026-12-28", amount: "" }] }),
     stateData({ entries: [{ date: "2026-12-28", amount: 1 }, { date: "2026-12-28", amount: 2 }] }),
-    stateData({ monthly_count: -1 }), stateData({ monthly_count: 1.5 }), stateData({ monthly_count: "x" }),
-    stateData({ invited: -1 }), stateData({ cards: 1.5 }),
-    stateData({ legacy_access: "false" }), stateData({ invitation_enabled: 1 }),
-    stateData({ recharge_required: -1 }), stateData({ qualifying_recharge: "x" }),
   ]) expect(normalizeArcaboxCheckin(invalid)).toBe(null)
 
   const before = Date.now()
@@ -311,7 +347,7 @@ test("Arcabox 签到先读状态再领取一次，按今日条目差值计算奖
     ? statusReply(stateData({ entries: [{ date: "2026-12-28", amount: 2 }] }))
     : claimReply({ entries: [{ date: "2026-12-28", amount: 2 }] }), async calls => {
     expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
-      .toEqual({ outcome: "claimed", credit: 0, message: "Arcabox 签到成功，获得 0 额度" })
+      .toEqual({ outcome: "claimed", message: "Arcabox 签到成功" })
     expect(calls).toHaveLength(2)
   })
 
@@ -361,6 +397,8 @@ test("Arcabox 签到已签、未开放、不满足条件与无效状态不会发
   for (const reply of [
     () => Response.json({ code: 403, message: "签到功能未开启" }),
     () => Response.json({ code: "CHECKIN_DISABLED", message: "balance check-in is not enabled" }),
+    () => Response.json({ code: 1, reason: "CHECKIN_DISABLED", message: "unavailable" }),
+    () => Response.json({ success: false, reason: "DISABLED", message: "check-in is disabled" }),
   ]) {
     await mockFetch(reply, async calls => {
       expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
@@ -505,12 +543,65 @@ test("Arcabox 会话过期时只续期一次并在重试时使用新令牌", asy
     expect(calls.map(call => call.method)).toEqual(["GET", "GET", "POST"])
   })
 
+  for (const [refreshError, failure] of [
+    [new Error("refresh down"), "refresh down"],
+    [reset(), "ECONNRESET: socket hang up"],
+  ]) {
+    await mockFetch(() => Response.json({ code: 401, message: "Unauthorized" }, { status: 401 }), async calls => {
+      expect(await performArcaboxCheckin({
+        site: requestSite, token: "arcabox-stale", refresh: async () => { throw refreshError },
+      })).toEqual({ outcome: "failed", message: `读取 Arcabox 签到状态失败：刷新 Arcabox 会话失败：${failure}` })
+      expect(calls).toHaveLength(1)
+    })
+  }
+
+  refreshCalls = 0
   await mockFetch(() => Response.json({ code: 401, message: "Unauthorized" }, { status: 401 }), async calls => {
     expect(await performArcaboxCheckin({
-      site: requestSite, token: "arcabox-stale", refresh: async () => { throw new Error("refresh down") },
-    })).toEqual({ outcome: "failed", message: "读取 Arcabox 签到状态失败：refresh down" })
+      site: requestSite, token: "arcabox-stale", refresh: async () => { refreshCalls++; return "arcabox-stale" },
+    })).toEqual({ outcome: "failed", message: ARCABOX_EXPIRED_MESSAGE })
+    expect(refreshCalls).toBe(1)
     expect(calls).toHaveLength(1)
   })
+
+  refreshCalls = 0
+  const postTokenSeen = []
+  await mockFetch(call => {
+    postTokenSeen.push(`${call.method} ${call.headers.get("authorization")}`)
+    if (call.method === "GET") return statusReply(stateData())
+    return Response.json({ code: 401, message: "Unauthorized" }, { status: 401 })
+  }, async calls => {
+    expect(await performArcaboxCheckin({
+      site: requestSite, token: "arcabox-stale",
+      refresh: async () => { refreshCalls++; return "arcabox-stale" },
+    })).toEqual({ outcome: "failed", message: ARCABOX_EXPIRED_MESSAGE })
+    expect(refreshCalls).toBe(1)
+    expect(postTokenSeen).toEqual([
+      "GET Bearer arcabox-stale", "POST Bearer arcabox-stale",
+    ])
+    expect(calls).toHaveLength(2)
+  })
+
+  for (const [refreshError, failure] of [
+    [new Error("refresh boom"), "refresh boom"],
+    [reset(), "ECONNRESET: socket hang up"],
+  ]) {
+    refreshCalls = 0
+    const postMethods = []
+    await mockFetch(call => {
+      postMethods.push(call.method)
+      if (call.method === "GET") return statusReply(stateData())
+      return Response.json({ code: 401, message: "Unauthorized" }, { status: 401 })
+    }, async calls => {
+      expect(await performArcaboxCheckin({
+        site: requestSite, token: "arcabox-stale",
+        refresh: async () => { refreshCalls++; throw refreshError },
+      })).toEqual({ outcome: "failed", message: `刷新 Arcabox 会话失败：${failure}；未重复发送领取请求` })
+      expect(refreshCalls).toBe(1)
+      expect(postMethods).toEqual(["GET", "POST"])
+      expect(calls).toHaveLength(2)
+    })
+  }
 })
 
 test("Arcabox 领取结果不明确时只读复查，绝不重复 POST", async () => {
@@ -548,6 +639,19 @@ test("Arcabox 领取结果不明确时只读复查，绝不重复 POST", async (
     expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
   })
 
+  let malformedReads = 0
+  await mockFetch(call => {
+    if (call.method === "POST") return Response.json({ code: 500, message: "Check-in failed" })
+    malformedReads++
+    return malformedReads === 1 ? statusReply(stateData()) : statusReply({ enabled: true })
+  }, async calls => {
+    expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" })).toEqual({
+      outcome: "failed",
+      message: "Arcabox 签到结果尚未确认：Check-in failed；复查结果异常：签到状态格式异常；未重复发送领取请求",
+    })
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+  })
+
   await mockFetch(call => call.method === "POST"
     ? Response.json({ code: 500, message: "Check-in failed" })
     : statusReply(stateData()), async calls => {
@@ -569,19 +673,26 @@ test("Arcabox 领取结果不明确时只读复查，绝不重复 POST", async (
     expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
   })
 
-  await mockFetch(call => call.method === "POST"
-    ? new Response("<html>Bad Gateway</html>", { status: 502 })
-    : statusReply(stateData()), async calls => {
-    expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
-      .toEqual({ outcome: "failed", message: "Arcabox 签到失败：HTTP 502；未重复发送领取请求" })
-    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
-  })
-
   let stateReads = 0
   await mockFetch(call => {
     if (call.method === "GET") {
       stateReads++
       return stateReads === 1 ? statusReply(stateData()) : statusReply({ enabled: false })
+    }
+    return Response.json({ code: 500, message: "Check-in failed" })
+  }, async calls => {
+    expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
+      .toEqual({ outcome: "inactive", message: "Arcabox 当前未开放每日签到" })
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+  })
+
+  stateReads = 0
+  await mockFetch(call => {
+    if (call.method === "GET") {
+      stateReads++
+      return stateReads === 1
+        ? statusReply(stateData())
+        : Response.json({ code: 1, reason: "CHECKIN_DISABLED", message: "check-in is disabled" })
     }
     return Response.json({ code: 500, message: "Check-in failed" })
   }, async calls => {
@@ -681,6 +792,43 @@ test("Arcabox 领取结果不明确时只读复查，绝不重复 POST", async (
     expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
   })
 
+  await mockFetch(call => call.method === "POST"
+    ? Response.json({ code: 0, message: "今日已签到成功", data: stateData({
+      checked_in: true, entries: [{ date: "2026-12-28", amount: 0.3 }],
+    }) })
+    : statusReply(stateData({ entries: [{ date: "2026-12-28", amount: 0.1 }] })), async calls => {
+    expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
+      .toEqual({ outcome: "claimed", credit: 0.2, message: "Arcabox 签到成功，获得 0.2 额度" })
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+  })
+
+  let negativeReads = 0
+  await mockFetch(call => {
+    if (call.method === "POST") return Response.json({ code: 500, message: "未能已签到" })
+    negativeReads++
+    return negativeReads === 1 ? statusReply(stateData()) : statusReply(stateData({ checked_in: true }))
+  }, async calls => {
+    expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
+      .toEqual({ outcome: "done", message: "Arcabox 今天已经签到" })
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+  })
+
+  for (const [reply, expected] of [
+    [Response.json({ code: "ALREADY_CHECKED_IN", message: "duplicate request" }), "done"],
+    [Response.json({ code: 1, reason: "ALREADY_CHECKED_IN", message: "duplicate request" }), "done"],
+    [Response.json({ code: "CAPTCHA_REQUIRED", message: "verification required" }), "failed"],
+    [Response.json({ code: 1, reason: "TURNSTILE_REQUIRED", message: "verification required" }), "failed"],
+  ]) {
+    await mockFetch(call => call.method === "POST" ? reply.clone() : statusReply(stateData()), async calls => {
+      const result = await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" })
+      expect(result.outcome).toBe(expected)
+      expect(result.message).toBe(expected === "done"
+        ? "Arcabox 今天已经签到"
+        : "Arcabox 要求完成人机验证，插件不会绕过验证码，请在网站手动签到")
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+    })
+  }
+
   for (const message of ["Turnstile verification failed", "需要完成人机验证", "captcha required"]) {
     await mockFetch(call => call.method === "POST"
       ? Response.json({ code: 400, message })
@@ -712,7 +860,7 @@ test("Arcabox 领取结果不明确时只读复查，绝不重复 POST", async (
     return stateReads === 1 ? statusReply(stateData()) : Response.json({ code: 500, message: "recheck nope" })
   }, async calls => {
     expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
-      .toEqual({ outcome: "failed", message: "Arcabox 签到失败：HTTP 502；未重复发送领取请求" })
+      .toEqual({ outcome: "failed", message: "Arcabox 签到结果尚未确认：HTTP 502；复查结果异常：recheck nope；未重复发送领取请求" })
     expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
   })
 })
@@ -1155,13 +1303,15 @@ test("Arcabox 浏览器登录回调打开精确邀请注册链接，按 Sub2API 
     for (const emptyMode of ["empty-null", "empty-undefined", "empty-object"]) {
       mode = emptyMode;
       const before = fetchCalls.length;
+      const openedBefore = opened;
+      const closedBefore = closed;
       const empty = await hooks.auth.methods[0].authorize();
       const emptyResult = await empty.callback();
       assert.equal(emptyResult.type, "failed");
       assert.equal(emptyResult.error, "登录超时了，请重新发起登录");
       assert.equal(fetchCalls.length, before);
-      assert.equal(opened, opened);
-      assert.equal(closed, closed);
+      assert.equal(opened, openedBefore + 1);
+      assert.equal(closed, closedBefore + 1);
     }
     assert.equal(opened, 6);
     assert.equal(closed, 6);

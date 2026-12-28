@@ -112,7 +112,7 @@ NBAPI 现在支持三种登录方式：
 - 「方舟Ai API key」：只填入模型密钥；可以调用模型和查询网关用量，但没有面板网页会话，无法签到或读取面板余额。
 - 「方舟Ai 网页令牌（可自动签到）」：填写网页 `access_token`（浏览器 `localStorage.auth_token`），可选填 `refresh_token` 和已有 API key，以及该 API key 的额外请求头或按模型/API 路径的请求头。未手动指定 API key 时，插件沿用 Sub2API 面板的复用或创建流程，并为可用分组保存 key。
 
-面板登录与网页令牌登录通过 `GET /api/v1/auth/me` 校验会话。`access_token` 过期时使用 `/api/v1/auth/refresh` 续期并保存新令牌，插件会在面板会话到期前约 5 分钟自动续期。签到接口为 `GET /api/v1/user/checkin` 与 `POST /api/v1/user/checkin`，读取 `enabled`、`eligible`、`checked_in`、`date`、`entries`、`monthly_count` 等字段。插件先读状态，仅在活动开启、服务端标记 `eligible: true` 且当天未签时提交一次 `{}`；服务端的 `eligible` 为准，邀请或充值条件只用于说明跳过原因。领取到账金额只采纳当日 `entries` 的新增正差额，没有明确差额时不猜测额度；领取结果不明确或连接中断时只读复查状态，不重复提交领取。网页会话失效且续期失败时提示重新登录。积分签到 `/user/points/checkin` 是另一条接口，不纳入本插件签到。签到状态与字段依据公开前端脚本推断并用离线模拟验证，未使用真实账号在线验证。
+网页令牌登录会先通过 `GET /api/v1/auth/me` 校验会话；浏览器登录则在用户返回站点后直接读取页面保存的 `auth_token` / `refresh_token`，并同步可用分组与密钥。`access_token` 过期时使用 `/api/v1/auth/refresh` 续期并保存新令牌，插件会在面板会话到期前约 5 分钟自动续期。除签到接口 `GET/POST /api/v1/user/checkin` 使用 `arcaboxRequest` 严格校验 HTTPS、站点同源和接口路径，并在 401 或会话过期标记时最多续期重试一次外，账号、密钥、分组、用量回退和续期等其余面板请求沿用通用 Sub2API 面板流程。签到读取 `enabled`、`eligible`、`checked_in`、`date`、`entries`、`monthly_count` 等字段。插件先读状态，仅在活动开启、服务端标记 `eligible: true` 且当天未签时提交一次 `{}`；服务端的 `eligible` 为准，邀请或充值条件只用于说明跳过原因。领取到账金额只采纳当日 `entries` 的新增正差额，没有明确差额时不猜测额度；领取结果不明确或连接中断时只读复查状态，不重复提交领取。网页会话失效且续期失败时提示重新登录。积分签到 `/user/points/checkin` 是另一条接口，不纳入本插件签到。签到状态与字段依据公开前端脚本推断并用离线模拟验证，未使用真实账号在线验证。
 
 用量优先读取 `GET /v1/usage`；网关用量不可用而有面板会话时，回退读取 `/api/v1/auth/me` 的 `balance` 与 `dedicated_balance`，并显示专属额度和签到状态。模型列表走 `GET /v1/models`。
 
@@ -140,7 +140,7 @@ NBAPI 现在支持三种登录方式：
 
 ```json
 {
-  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi", "elysia"],
+  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi", "elysia", "arcabox"],
   "sites": {
     "openminds": {
       "baseUrl": "https://openminds.one/v1",
@@ -464,7 +464,7 @@ magpie plugin login xingchi   # 再来一次，用另一个账号登录
 
 ### 每日签到
 
-星驰和其他七站共用 Magpie 的原生签到流程。开关、单账号手动签到和定时设置见[自动签到与自定义时间](#自动签到与自定义时间)。
+星驰和其他八站共用 Magpie 的原生签到流程。开关、单账号手动签到和定时设置见[自动签到与自定义时间](#自动签到与自定义时间)。
 
 **取令牌**：先在浏览器登录 <https://xingchiapi.com/dashboard>，然后在控制台执行
 

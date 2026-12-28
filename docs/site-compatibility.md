@@ -38,7 +38,7 @@
 
 原插件 `0.5.0` 在[刷新用量时调用 `tickLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1679)。`0.5.1` 在签到成功或确认当天已签后还会调用 [`drainLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1864) 处理积累的抽奖票和盲盒。
 
-多站版在[签到成功或确认已签后调用 `drainLottery`](../index.mjs#L1728)，优先开盲盒，再抽转盘，最多执行 20 次。插件还会在[刷新用量时调用 `tickLottery`](../index.mjs#L2092)，按新消费或已知待办单步抽奖或开盒。可通过 `sites.xingchi.lottery: false` 关闭这两种自动操作。其他预设不触发星驰抽奖。
+多站版在[签到成功或确认已签后调用 `drainLottery`](../index.mjs#L1746)，优先开盲盒，再抽转盘，最多执行 20 次。插件还会在[刷新用量时调用 `tickLottery`](../index.mjs#L2110)，按新消费或已知待办单步抽奖或开盒。可通过 `sites.xingchi.lottery: false` 关闭这两种自动操作。其他预设不触发星驰抽奖。
 0.6.12 在保留上述抽奖与开盒逻辑的基础上，对照星驰上游 `0.5.4` 的客户端身份和 GPT-6.3 Astra 参数更新了请求改写：GPT/Codex 模型使用至少 `codex_cli_rs/0.178.0` 的 UA，`gpt-6.3-astra` 支持 `persistent` 思考档位与 `priority` 服务档位；响应头前的可重放连接失败在 0.6.12 曾最多自动重试一次，后续增量修复已取消星驰 Responses POST 的连接级自动重发：fetch、流式预读或 JSON 正文读取阶段连接中断时返回明确的中文错误并保留底层错误 code/cause，避免重复生成或重复计费，调用方主动中止仍按原中止错误返回。模型历史归档默认按 15 条模型输出对齐，配置项 `repackQuantum` 可设为 1–60。项目继续采用 [MIT License](../LICENSE)，保留原有版权声明。
 
 ## 轻享 AI（gogo.aiqingxiang.xyz）
@@ -134,7 +134,7 @@
 
 - 0.6.18 新增 `arcabox` 预设，供应商 ID `arcabox`，名称/显示名“方舟Ai”，网关 `https://arcabox.org/v1`，面板 `https://arcabox.org`，签到适配器 `checkin: "arcabox"`，`lottery: false`、`gatewayCompatibility: false`。
 - 账号登录链接固定为 `https://arcabox.org/register?aff=9JFMYW6PEDWA`；允许通过 `sites.arcabox.loginUrl` 覆盖为其他 HTTPS 地址（允许查询参数，不允许片段）。浏览器登录使用默认 Sub2API CDP 流程打开该链接，等待返回站点后的 `auth_token`，并自动复用或创建可用的分组模型 key。另提供「方舟Ai API key」和「方舟Ai 网页令牌（可自动签到）」两种方式，网页令牌接受 `access_token`、可选 `refresh_token`、已有 API key、请求头与模型/API 路径规则。
-- 面板请求发送 Bearer 与 `X-User-UI-Request: 1`；严格校验 HTTPS、站点同源和接口路径。`/api/v1/auth/me` 等面板请求遇 401 或会话过期标记时最多续期并重试一次；续期使用 `/api/v1/auth/refresh` 并保存新的 `panelToken` / `refreshToken`，`refreshLead` 为 5 分钟。面板会话续期失败提示重新通过浏览器或网页令牌登录。
+- 只有签到接口 `GET/POST /api/v1/user/checkin` 经由 `arcaboxRequest` 发送：严格校验 HTTPS、站点同源和接口路径，遇 401 或会话过期标记时最多续期并重试一次。账号、密钥、分组、用量回退和续期等其他面板请求沿用通用 Sub2API 流程（`panelRequest`，携带 Bearer 与 `X-User-UI-Request: 1`）。续期使用 `/api/v1/auth/refresh` 并保存新的 `panelToken` / `refreshToken`，`refreshLead` 为 5 分钟。网页令牌登录会通过 `GET /api/v1/auth/me` 校验会话；浏览器登录直接读取返回站点后的页面会话，再同步可用分组与密钥。面板会话续期失败提示重新通过浏览器或网页令牌登录。
 - 签到先 `GET /api/v1/user/checkin` 读取状态，严格校验布尔/日期/金额字段。仅在 `enabled: true`、`eligible: true` 且 `checked_in: false` 时提交一次 `POST {}`，不调用积分签到。领取后只有响应确认 `checked_in: true` 才报告完成，到账额度仅采纳当日 `entries` 的新增正差额；缺少明确差额时不猜测额度。领取结果格式异常、业务失败或连接中断时只再读一次状态确认，不重复 POST；GET 连接级错误最多补试一次，超时或主动中止不重试。状态窗口以北京时间次日 00:00 作为卡片估算并标记为参考（`aside: true`），不向 Magpie 传递 `until`。
 - 用量优先 `GET /v1/usage`；失败且有面板会话时回退 `GET /api/v1/auth/me`，读取 `balance`、`dedicated_balance`（显示“专属额度”）并附带签到状态。模型列表使用 `GET /v1/models`；只使用 API key 时没有面板会话，不显示签到和面板余额。
 - 离线测试 `test/arcabox.test.mjs` 覆盖预设和精确注册链接、三种登录、面板请求与严格校验、签到状态解析、领取/已签/未开放/不满足条件、401 续期一次、领取结果不明确时的只读复查、连接中断与超时、AbortSignal、浏览器回调、网页令牌与密钥选取、用量回退及模型列表。未使用真实账号登录、签到或模型调用，真实授权响应仍待用户在站点验证。
