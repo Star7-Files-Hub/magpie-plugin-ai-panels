@@ -305,6 +305,13 @@ export function hollowApiSessionExpression(targetOrigin) {
           hollowApiError: body && typeof body.message === "string" && body.message.trim() ? body.message.trim() : "HTTP " + response.status,
         };
       }
+      if (body && typeof body === "object" && !Array.isArray(body) && body.success === false) {
+        return {
+          hollowApiStatus: response.status,
+          hollowApiCode: typeof body.code === "string" ? body.code : "",
+          hollowApiError: typeof body.message === "string" && body.message.trim() ? body.message.trim() : "refresh response format invalid",
+        };
+      }
       if (!data) return { hollowApiStatus: response.status, hollowApiCode: "", hollowApiError: "refresh response format invalid" };
       const user = data.user && typeof data.user === "object" && !Array.isArray(data.user) ? data.user : null;
       const session = data.session && typeof data.session === "object" && !Array.isArray(data.session) ? data.session : null;

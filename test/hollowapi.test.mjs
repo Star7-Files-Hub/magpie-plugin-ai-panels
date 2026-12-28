@@ -199,6 +199,15 @@ test("HollowAPI 额度换算、设备 ID 与过期判断遵循公开页面约定
     expect(hollowApiExpired({ status: 200, code })).toBe(true)
     expect(hollowApiExpired({ status: 200, code, message: "request rejected" })).toBe(true)
   }
+  for (const code of ["TURNSTILE_TOKEN_EXPIRED", "REFRESH_TOKEN_EXPIRED"]) {
+    expect(hollowApiExpired({ status: 200, code })).toBe(false)
+    expect(hollowApiExpired({ status: 200, code, message: "request rejected" })).toBe(false)
+    expect(hollowApiExpired({ status: 200, message: code })).toBe(false)
+    expect(hollowApiExpired({ status: 200, message: `request failed: ${code}` })).toBe(false)
+  }
+  for (const code of ["AUTH_UNAUTHORIZED_EXTRA", "AUTH_SESSION_INVALID_EXTRA", "TOKEN_EXPIRED_EXTRA"]) {
+    expect(hollowApiExpired({ status: 200, code })).toBe(false)
+  }
   expect(hollowApiExpired({ status: 200, code: "RATE_LIMITED", message: "slow down" })).toBe(false)
   expect(hollowApiExpired({ status: 200, message: "Daily rewards disabled" })).toBe(false)
   expect(hollowApiExpired({ status: 500, message: "HTTP 500" })).toBe(false)
@@ -420,7 +429,6 @@ test("HollowAPI 页面会话表达式只在本站有会话 Cookie 时调用 refr
     },
   })
   const malformedRefreshBodies = [
-    (() => { const body = validRefreshBody(); body.success = false; return body })(),
     { success: true, data: [] },
     { success: true, data: null },
     (() => { const body = validRefreshBody(); delete body.data.access_token; return body })(),
@@ -446,6 +454,22 @@ test("HollowAPI 页面会话表达式只在本站有会话 Cookie 时调用 refr
     })
     expect(malformed).toEqual({ hollowApiStatus: 200, hollowApiCode: "", hollowApiError: "refresh response format invalid" })
   }
+
+  const businessError = await runInNewContext(expression, {
+    location: { origin },
+    document: { cookie: "new_api_has_session=1" },
+    window: { localStorage: { getItem: () => null } },
+    fetch: async () => Response.json({ success: false, message: "业务拒绝" }),
+  })
+  expect(businessError).toEqual({ hollowApiStatus: 200, hollowApiCode: "", hollowApiError: "业务拒绝" })
+
+  const raceError = await runInNewContext(expression, {
+    location: { origin },
+    document: { cookie: "new_api_has_session=1" },
+    window: { localStorage: { getItem: () => null } },
+    fetch: async () => Response.json({ success: false, code: "AUTH_REFRESH_RACE", message: " refresh race, retry " }),
+  })
+  expect(raceError).toEqual({ hollowApiStatus: 200, hollowApiCode: "AUTH_REFRESH_RACE", hollowApiError: "refresh race, retry" })
 
   let refreshTimeoutMs
   const refreshTimeoutSignal = { fixture: "refresh-timeout-signal" }
@@ -506,6 +530,36 @@ test("HollowAPI 浏览器会话轮询跨过登录过渡态，区分瞬时与致�
     username: "hollow-user",
     deviceId,
   })
+
+  let racePolls = 0
+  let raceFetchCalls = 0
+  const raceSession = await waitForHollowApiBrowserSession(async () => {
+    racePolls++
+    return runInNewContext(hollowApiSessionExpression(origin), {
+      location: { origin },
+      document: { cookie: "new_api_has_session=1" },
+      window: { localStorage: { getItem: () => null } },
+      fetch: async () => {
+        raceFetchCalls++
+        if (raceFetchCalls <= 2) {
+          return Response.json({ success: false, code: "AUTH_REFRESH_RACE", message: "refresh race" })
+        }
+        return Response.json({
+          success: true,
+          data: {
+            access_token: "race-panel-token",
+            token_type: "Bearer",
+            access_expires_at: 1893456000,
+            user: { id: 42, username: "hollow-user", role: 1 },
+            session: { sid: "sid-fixture" },
+          },
+        })
+      },
+    })
+  }, 1000, { pollMs: 1, fatalGraceMs: 0 })
+  expect(racePolls).toBe(3)
+  expect(raceFetchCalls).toBe(3)
+  expect(raceSession).toMatchObject({ userId: "42", username: "hollow-user", expiresAt: 1893456000000 })
 
   let minimalCalls = 0
   const minimal = await waitForHollowApiBrowserSession(async () => {
