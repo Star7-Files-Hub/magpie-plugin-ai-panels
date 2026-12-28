@@ -375,7 +375,8 @@ export async function performElysiaCheckin({ site, token, uid, ua, signal }) {
     }
     const awarded = claim.ok ? count(claim.data?.quota_awarded) : undefined
     if (awarded !== undefined) {
-      return { outcome: "claimed", credit: awarded, message: `Elysia 签到成功，获得 ${formatElysiaQuota(awarded)} 火花` }
+      const spark = formatElysiaQuota(awarded)
+      return { outcome: "claimed", credit: Number(spark), message: `Elysia 签到成功，获得 ${spark} 火花` }
     }
     // Never repeat a claim after an ambiguous result; confirm with a read only.
     let after
