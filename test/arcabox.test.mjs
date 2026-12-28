@@ -205,7 +205,9 @@ test("Arcabox 面板请求发送 Bearer 与 X-User-UI-Request，严格校验地�
   })
 
   for (const result of [
-    { status: 401 }, { code: "UNAUTHORIZED" }, { code: "UNAUTHENTICATED" }, { code: "TOKEN_EXPIRED" },
+    { status: 401 }, { status: 401, message: "Turnstile required" },
+    { status: 401, reason: "CAPTCHA_REQUIRED", message: "captcha token expired" },
+    { code: "UNAUTHORIZED" }, { code: "UNAUTHENTICATED" }, { code: "TOKEN_EXPIRED" },
     { code: "INVALID_TOKEN" }, { code: "AUTH_REQUIRED" },
     { status: 200, reason: "TOKEN_EXPIRED" }, { code: 1, reason: "INVALID_TOKEN" },
     { status: 200, reason: "AUTH_REQUIRED" }, { status: 403, reason: "TOKEN_EXPIRED", message: "denied" },
@@ -217,6 +219,10 @@ test("Arcabox 面板请求发送 Bearer 与 X-User-UI-Request，严格校验地�
     { status: 200, message: "Already checked in today" }, { status: 200, message: "Turnstile required" },
     { status: 200, message: "Turnstile token expired" }, { status: 400, reason: "CAPTCHA_TOKEN_EXPIRED", message: "captcha token expired" },
     { status: 200, code: "TURNSTILE_TOKEN_EXPIRED", message: "verification failed" },
+    { status: 200, reason: "TOKEN_EXPIRED", message: "Turnstile required" },
+    { status: 200, reason: "TOKEN_EXPIRED", message: "captcha token expired" },
+    { status: 200, code: "TURNSTILE_TOKEN_EXPIRED", message: "token expired" },
+    { status: 200, code: "CAPTCHA_REQUIRED", message: "invalid token" },
   ]) expect(arcaboxExpired(result)).toBe(false)
 })
 
@@ -396,6 +402,7 @@ test("Arcabox 签到已签、未开放、不满足条件与无效状态不会发
   })
   for (const reply of [
     () => Response.json({ code: 403, message: "签到功能未开启" }),
+    () => Response.json({ code: 403, message: "签到功能未开放" }),
     () => Response.json({ code: "CHECKIN_DISABLED", message: "balance check-in is not enabled" }),
     () => Response.json({ code: 1, reason: "CHECKIN_DISABLED", message: "unavailable" }),
     () => Response.json({ success: false, reason: "DISABLED", message: "check-in is disabled" }),
@@ -814,8 +821,11 @@ test("Arcabox 领取结果不明确时只读复查，绝不重复 POST", async (
   })
 
   for (const [reply, expected] of [
+    [Response.json({ code: 409, message: "already claimed" }), "done"],
     [Response.json({ code: "ALREADY_CHECKED_IN", message: "duplicate request" }), "done"],
     [Response.json({ code: 1, reason: "ALREADY_CHECKED_IN", message: "duplicate request" }), "done"],
+    [Response.json({ code: "ALREADY_CLAIMED", message: "duplicate request" }), "done"],
+    [Response.json({ code: 1, reason: "ALREADY_CLAIMED", message: "duplicate request" }), "done"],
     [Response.json({ code: "CAPTCHA_REQUIRED", message: "verification required" }), "failed"],
     [Response.json({ code: 1, reason: "TURNSTILE_REQUIRED", message: "verification required" }), "failed"],
   ]) {
@@ -844,6 +854,7 @@ test("Arcabox 领取结果不明确时只读复查，绝不重复 POST", async (
 
   for (const [reply, expected] of [
     [() => Response.json({ code: 403, message: "签到功能未开启" }), "inactive"],
+    [() => Response.json({ code: 403, message: "签到功能未开放" }), "inactive"],
     [() => Response.json({ code: 401, message: "Unauthorized" }, { status: 401 }), "failed"],
   ]) {
     await mockFetch(call => call.method === "POST" ? reply() : statusReply(stateData()), async calls => {
@@ -862,6 +873,92 @@ test("Arcabox 领取结果不明确时只读复查，绝不重复 POST", async (
     expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
       .toEqual({ outcome: "failed", message: "Arcabox 签到结果尚未确认：HTTP 502；复查结果异常：recheck nope；未重复发送领取请求" })
     expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+  })
+})
+
+test("Arcabox Turnstile/captcha 线索优先于过期标记且不触发续期", async () => {
+  const requestSite = { panelBaseUrl: panelBase }
+  for (const [payload, message] of [
+    [{ reason: "TOKEN_EXPIRED", message: "Turnstile required" }, "Turnstile required"],
+    [{ reason: "TOKEN_EXPIRED", message: "captcha token expired" }, "captcha token expired"],
+    [{ code: "TURNSTILE_TOKEN_EXPIRED", message: "token expired" }, "token expired"],
+    [{ code: "CAPTCHA_REQUIRED", message: "invalid token" }, "invalid token"],
+  ]) {
+    let refreshCalls = 0
+    await mockFetch(() => Response.json({ code: 1, ...payload }), async calls => {
+      const result = await performArcaboxCheckin({
+        site: requestSite, token: "arcabox-access",
+        refresh: async () => { refreshCalls++; return "arcabox-fresh" },
+      })
+      expect(result).toEqual({ outcome: "failed", message: `读取 Arcabox 签到状态失败：${message}` })
+      expect(refreshCalls).toBe(0)
+      expect(calls.map(call => call.method)).toEqual(["GET"])
+    })
+  }
+})
+
+test("Arcabox 英文否定短语不会误判已签并进入只读复查", async () => {
+  const requestSite = { panelBaseUrl: panelBase }
+  const phrases = [
+    "not-already-checked-in",
+    "failed to already-check-in",
+    "failed-to-already-check-in",
+    "failed-to-already-checked-in",
+    "not already checked in",
+  ]
+  for (const phrase of phrases) {
+    await mockFetch(call => call.method === "POST"
+      ? Response.json({ code: 500, message: phrase })
+      : statusReply(stateData()), async calls => {
+      const result = await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" })
+      expect(result).toEqual({ outcome: "failed", message: `Arcabox 签到失败：${phrase}；未重复发送领取请求` })
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+      expect(calls.filter(call => call.method === "POST")).toHaveLength(1)
+    })
+  }
+  for (const phrase of phrases) {
+    let reads = 0
+    await mockFetch(call => {
+      if (call.method === "POST") return Response.json({ code: 500, message: phrase })
+      reads++
+      return reads === 1 ? statusReply(stateData()) : Response.json({ code: 500, message: "recheck failed" })
+    }, async calls => {
+      const result = await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" })
+      expect(result).toEqual({
+        outcome: "failed",
+        message: `Arcabox 签到结果尚未确认：${phrase}；复查结果异常：recheck failed；未重复发送领取请求`,
+      })
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+      expect(calls.filter(call => call.method === "POST")).toHaveLength(1)
+    })
+  }
+})
+
+test("Arcabox 领取成功分支优先于消息关键词且零额度不输出 credit", async () => {
+  const requestSite = { panelBaseUrl: panelBase }
+  for (const message of ["您今天已经签到", "Turnstile verification passed"]) {
+    await mockFetch(call => call.method === "POST"
+      ? Response.json({
+        code: 0, message,
+        data: stateData({
+          checked_in: true,
+          entries: [{ date: "2026-12-27", amount: 0.5 }, { date: "2026-12-28", amount: 1.25 }],
+        }),
+      })
+      : statusReply(stateData()), async calls => {
+      const result = await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" })
+      expect(result).toEqual({ outcome: "claimed", credit: 1.25, message: "Arcabox 签到成功，获得 1.25 额度" })
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+    })
+  }
+  await mockFetch(call => call.method === "POST"
+    ? statusReply(stateData({ checked_in: true, entries: [{ date: "2026-12-28", amount: 0 }] }))
+    : statusReply(stateData({ entries: [] })), async calls => {
+    const result = await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" })
+    expect(result).toEqual({ outcome: "claimed", message: "Arcabox 签到成功" })
+    expect(result.credit).toBeUndefined()
+    expect("credit" in result).toBe(false)
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
   })
 })
 

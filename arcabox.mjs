@@ -75,9 +75,9 @@ export function arcaboxExpired(result) {
   if (result?.status === 401) return true
   const code = String(result?.code ?? "").trim()
   const reason = String(result?.reason ?? "").trim()
-  if (expiredMarkers.test(code) || expiredMarkers.test(reason)) return true
   const message = String(result?.message ?? "")
-  if (/turnstile|captcha|人机验证|验证码/i.test(message)) return false
+  if (/turnstile|captcha|人机验证|验证码/i.test([code, reason, message].join(" "))) return false
+  if (expiredMarkers.test(code) || expiredMarkers.test(reason)) return true
   return /Unauthorized|invalid (?:access )?token|token (?:has )?expired|not logged in|missing authorization|authorization header/i
     .test(message)
 }
@@ -86,7 +86,7 @@ function checkinDisabled(result) {
   const text = [result?.code, result?.reason, result?.message]
     .filter(value => value !== undefined && value !== null && value !== "")
     .map(String).join(" ")
-  return /CHECKIN_DISABLED|check-?in (?:(?:feature )?is )?(?:not enabled|disabled|closed)|balance check-?in (?:(?:feature )?is )?(?:not enabled|disabled|closed)|签到(?:功能)?未开启|签到未开放|未开启签到/i
+  return /CHECKIN_DISABLED|check-?in (?:(?:feature )?is )?(?:not enabled|disabled|closed)|balance check-?in (?:(?:feature )?is )?(?:not enabled|disabled|closed)|签到(?:功能)?(?:未开启|未开放)|未开启签到/i
     .test(text)
 }
 
@@ -282,9 +282,13 @@ function resultText(result) {
 
 function alreadyCheckedIn(result) {
   const text = resultText(result)
-  return /already[_ -]?(?:checked|claimed|check-?in)/i.test(text) ||
-    /(?:^|[。.!！；;，,:：\s])(?:您|你|用户|该账号|当前账号)?(?:今天|今日|本日)?(?:已经|已)签到(?:过了|了|过)?(?:[，,。.!！；;:：\s]|$)/
-      .test(text)
+  for (const match of text.matchAll(/already[_ -]?(?:checked|claimed|check-?in)/gi)) {
+    const prefix = text.slice(Math.max(0, match.index - 40), match.index)
+    const negated = /(?:^|[^a-z])(?:not|never|unable|cannot|can['’]t|can\s+not|error|fail(?:ed|ure|ing)?|impossible)(?:[\s_:-]+to)?[\s_:-]*$/i
+    if (!negated.test(prefix)) return true
+  }
+  return /(?:^|[。.!！；;，,:：\s])(?:您|你|用户|该账号|当前账号)?(?:今天|今日|本日)?(?:已经|已)签到(?:过了|了|过)?(?:[，,。.!！；;:：\s]|$)/
+    .test(text)
 }
 
 function captchaRequired(result) {
