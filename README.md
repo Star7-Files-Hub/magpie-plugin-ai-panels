@@ -385,7 +385,7 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 
 公开页面与脚本核对记录见 [站点接口核对](docs/site-compatibility.md)。
 
-0.6.18 新增 HollowAPI 与方舟Ai（Arcabox）预设与原生签到，29 个测试文件共 599 项离线测试全部通过。HollowAPI 的浏览器会话刷新表达式、会话等待、设备 ID、访问令牌、密钥选取、签到与用量均用模拟浏览器求值和模拟响应验证；并验证账号登录链接严格为 `https://hollowapi.cv/sign-up?aff=132m`，补充分页边界/复查、连接中断不重复领取、Telegram 与 Turnstile 提示、站点绑定变化和中止等离线回归。新增 `test/arcabox.test.mjs` 覆盖精确邀请注册链接 `https://arcabox.org/register?aff=9JFMYW6PEDWA`、三种登录方式、面板请求与刷新、密钥流程、签到状态解析与边界、连接中断复查、AbortSignal、用量回退和模型列表；`npx --yes bun run build:panel` 构建通过。未使用真实账号登录、签到或模型调用。
+0.6.18 新增 HollowAPI 与方舟Ai（Arcabox）预设与原生签到，29 个测试文件共 602 项离线测试全部通过。HollowAPI 的浏览器会话刷新表达式、会话等待、设备 ID、访问令牌、密钥选取、签到与用量均用模拟浏览器求值和模拟响应验证；并验证账号登录链接严格为 `https://hollowapi.cv/sign-up?aff=132m`，补充分页边界/复查、连接中断不重复领取、Telegram 与 Turnstile 提示、站点绑定变化和中止等离线回归。新增 `test/arcabox.test.mjs` 覆盖精确邀请注册链接 `https://arcabox.org/register?aff=9JFMYW6PEDWA`、三种登录方式、面板请求与刷新、密钥流程、签到状态解析与边界、连接中断复查、AbortSignal、用量回退和模型列表；`npx --yes bun run build:panel` 构建通过。未使用真实账号登录、签到或模型调用。
 
 0.6.17 新增 Elysia 预设与原生签到，27 个测试文件共 556 项离线测试全部通过。Elysia 的浏览器登录、访问令牌、密钥选取、签到与用量均用模拟 CDP 和模拟响应验证；并补充 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 密钥对象响应兼容、分页边界/复查/中止与 CDP 超时等离线回归。未使用真实账号登录、领取或模型调用。
 
