@@ -21,7 +21,7 @@ import {
   resolveHollowApiApiKey,
   usageEndpoint,
 } from "../hollowapi.mjs"
-import { HollowApiPlugin } from "../index.mjs"
+import { HollowApiPlugin, _internal } from "../index.mjs"
 import { SITE_PRESETS, resolveSitePreset } from "../site-presets.mjs"
 
 const origin = "https://hollowapi.cv"
@@ -161,6 +161,12 @@ test("HollowAPI 额度换算、设备 ID 与过期判断遵循公开页面约定
   expect(formatHollowApiQuota(1000000)).toBe("2")
   expect(formatHollowApiQuota(123456789)).toBe("246.913578")
   expect(formatHollowApiQuota(-500000)).toBe("-1")
+  for (const invalid of [NaN, Infinity, -Infinity, undefined, null, "500000"]) {
+    expect(formatHollowApiQuota(invalid)).toBe("0")
+  }
+  expect(formatHollowApiQuota(1e27)).toBe("2e+21")
+  expect(formatHollowApiQuota(5e35)).toBe("1e+30")
+  expect(formatHollowApiQuota(7.5e35)).toBe("1.5e+30")
 
   const generated = newHollowApiDeviceId()
   expect(generated).toMatch(/^dev_[0-9a-f]{24}$/)
@@ -184,32 +190,56 @@ test("HollowAPI 额度换算、设备 ID 与过期判断遵循公开页面约定
   ]) {
     expect(hollowApiExpired({ status: 200, message })).toBe(true)
   }
+  for (const code of [
+    "AUTH_UNAUTHORIZED",
+    "AUTH_SESSION_EXPIRED",
+    "AUTH_SESSION_INVALID",
+    "TOKEN_EXPIRED",
+  ]) {
+    expect(hollowApiExpired({ status: 200, code })).toBe(true)
+    expect(hollowApiExpired({ status: 200, code, message: "request rejected" })).toBe(true)
+  }
+  expect(hollowApiExpired({ status: 200, code: "RATE_LIMITED", message: "slow down" })).toBe(false)
   expect(hollowApiExpired({ status: 200, message: "Daily rewards disabled" })).toBe(false)
   expect(hollowApiExpired({ status: 500, message: "HTTP 500" })).toBe(false)
   expect(hollowApiExpired(null)).toBe(false)
 })
 
 test("HollowAPI 面板请求严格校验地址、令牌与设备 ID，并发送 Bearer 与 X-Device-Id（不发 New-Api-User）", async () => {
-  await expect(hollowApiRequest(panelBase, "/api/user/self", { token: "" })).rejects.toThrow("缺少 HollowAPI 访问令牌")
-  await expect(hollowApiRequest(panelBase, "/api/user/self", { token: "  " })).rejects.toThrow("缺少 HollowAPI 访问令牌")
-  await expect(hollowApiRequest(panelBase, "/api/user/self", { token, deviceId: "bad id" })).rejects.toThrow("HollowAPI 设备 ID 格式无效")
-  for (const base of [
-    "http://hollowapi.cv",
-    "ftp://hollowapi.cv",
-    "https://user:pass@hollowapi.cv",
-    "https://hollowapi.cv?x=1",
-    "https://hollowapi.cv#x",
-  ]) {
-    await expect(hollowApiRequest(base, "/api/user/self", { token }))
-      .rejects.toThrow("HollowAPI 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
-  }
-  for (const path of ["api/user/self", "//evil.test/api", "/api\\evil", "/../evil", "/api/../evil", "https://evil.test/api"]) {
-    await expect(hollowApiRequest(panelBase, path, { token })).rejects.toThrow(TypeError)
-  }
-  await expect(hollowApiRequest(panelBase, "/api/user/self#x", { token })).rejects.toThrow("HollowAPI 接口必须属于配置的站点")
-  const aborted = new AbortController()
-  aborted.abort(new Error("stopped"))
-  await expect(hollowApiRequest(panelBase, "/api/user/self", { token, signal: aborted.signal })).rejects.toThrow("stopped")
+  await mockFetch(() => { throw Error("must not fetch") }, async calls => {
+    await expect(hollowApiRequest(panelBase, "/api/user/self", { token: "" })).rejects.toThrow("缺少 HollowAPI 访问令牌")
+    await expect(hollowApiRequest(panelBase, "/api/user/self", { token: "  " })).rejects.toThrow("缺少 HollowAPI 访问令牌")
+    await expect(hollowApiRequest(panelBase, "/api/user/self", { token, deviceId: "bad id" })).rejects.toThrow("HollowAPI 设备 ID 格式无效")
+    for (const invalidToken of ["bad\nsecret", "bad\r\nsecret", "bad\x00secret", "bad secret"]) {
+      let message = ""
+      try { await hollowApiRequest(panelBase, "/api/user/self", { token: invalidToken }) } catch (error) {
+        message = String(error?.message ?? error)
+      }
+      expect(message).toBe("HollowAPI 访问令牌格式无效")
+      expect(message).not.toContain("secret")
+    }
+    for (const base of [
+      "http://hollowapi.cv",
+      "ftp://hollowapi.cv",
+      "https://user:pass@hollowapi.cv",
+      "https://hollowapi.cv?x=1",
+      "https://hollowapi.cv#x",
+    ]) {
+      await expect(hollowApiRequest(base, "/api/user/self", { token }))
+        .rejects.toThrow("HollowAPI 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
+    }
+    for (const path of [
+      "api/user/self", "//evil.test/api", "/api\\evil", "/../evil", "/api/../evil", "https://evil.test/api",
+      "/api/%2e%2e/evil", "/api/%2E%2E/evil", "/api/%2fevil", "/api/%2Fevil", "/api/%5cevil", "/api/%5Cevil",
+    ]) {
+      await expect(hollowApiRequest(panelBase, path, { token })).rejects.toThrow(TypeError)
+    }
+    await expect(hollowApiRequest(panelBase, "/api/user/self#x", { token })).rejects.toThrow("HollowAPI 接口必须属于配置的站点")
+    const aborted = new AbortController()
+    aborted.abort(new Error("stopped"))
+    await expect(hollowApiRequest(panelBase, "/api/user/self", { token, signal: aborted.signal })).rejects.toThrow("stopped")
+    expect(calls).toHaveLength(0)
+  })
 
   const controller = new AbortController()
   await mockFetch(call => {
@@ -379,22 +409,63 @@ test("HollowAPI 页面会话表达式只在本站有会话 Cookie 时调用 refr
   })
   expect(httpError).toEqual({ hollowApiStatus: 502, hollowApiCode: "", hollowApiError: "HTTP 502" })
 
-  const malformed = await runInNewContext(expression, {
+  const validRefreshBody = () => ({
+    success: true,
+    data: {
+      access_token: "fixture-access-token",
+      token_type: "Bearer",
+      access_expires_at: 1893456000,
+      user: { id: 42, username: "hollow-user", role: 1 },
+      session: { sid: "sid-fixture" },
+    },
+  })
+  const malformedRefreshBodies = [
+    (() => { const body = validRefreshBody(); body.success = false; return body })(),
+    { success: true, data: [] },
+    { success: true, data: null },
+    (() => { const body = validRefreshBody(); delete body.data.access_token; return body })(),
+    (() => { const body = validRefreshBody(); body.data.access_token = ""; return body })(),
+    (() => { const body = validRefreshBody(); delete body.data.token_type; return body })(),
+    (() => { const body = validRefreshBody(); body.data.token_type = " "; return body })(),
+    (() => { const body = validRefreshBody(); body.data.access_expires_at = 0; return body })(),
+    (() => { const body = validRefreshBody(); body.data.access_expires_at = "1893456000"; return body })(),
+    (() => { const body = validRefreshBody(); body.data.user = null; return body })(),
+    (() => { const body = validRefreshBody(); body.data.user.id = 0; return body })(),
+    (() => { const body = validRefreshBody(); body.data.user.username = "  "; return body })(),
+    (() => { const body = validRefreshBody(); body.data.user.role = Infinity; return body })(),
+    (() => { const body = validRefreshBody(); body.data.user.role = "1"; return body })(),
+    (() => { const body = validRefreshBody(); delete body.data.session; return body })(),
+    (() => { const body = validRefreshBody(); body.data.session.sid = ""; return body })(),
+  ]
+  for (const body of malformedRefreshBodies) {
+    const malformed = await runInNewContext(expression, {
+      location: { origin },
+      document: { cookie: "new_api_has_session=1" },
+      window: { localStorage: { getItem: () => null } },
+      fetch: async () => ({ ok: true, status: 200, json: async () => body }),
+    })
+    expect(malformed).toEqual({ hollowApiStatus: 200, hollowApiCode: "", hollowApiError: "refresh response format invalid" })
+  }
+
+  let refreshTimeoutMs
+  const refreshTimeoutSignal = { fixture: "refresh-timeout-signal" }
+  const timedRefresh = await runInNewContext(expression, {
     location: { origin },
     document: { cookie: "new_api_has_session=1" },
     window: { localStorage: { getItem: () => null } },
-    fetch: async () => Response.json({
-      success: true,
-      data: {
-        access_token: "",
-        token_type: "Bearer",
-        access_expires_at: 1893456000,
-        user: { id: 42, username: "hollow-user", role: 1 },
-        session: { sid: "sid-fixture" },
+    AbortSignal: {
+      timeout(ms) {
+        refreshTimeoutMs = ms
+        return refreshTimeoutSignal
       },
-    }),
+    },
+    fetch: async (path, init) => {
+      expect(init.signal).toBe(refreshTimeoutSignal)
+      return Response.json(refreshReply)
+    },
   })
-  expect(malformed).toEqual({ hollowApiStatus: 200, hollowApiCode: "", hollowApiError: "refresh response format invalid" })
+  expect(refreshTimeoutMs).toBe(12000)
+  expect(timedRefresh).toMatchObject({ userId: "42", uid: "42" })
 
   const networkError = await runInNewContext(expression, {
     location: { origin },
@@ -473,6 +544,20 @@ test("HollowAPI 浏览器会话轮询跨过登录过渡态，区分瞬时与致�
     throw Object.assign(new Error("cdp fatal"), { fatal: true })
   }, 1000, { pollMs: 1, fatalGraceMs: 0 })).rejects.toThrow("读取 HollowAPI 会话失败：cdp fatal")
   expect(cdpFatalCalls).toBe(2)
+
+  let mixedFatalCalls = 0
+  const mixedSequence = [
+    () => { throw Object.assign(new Error("cdp fatal"), { fatal: true }) },
+    () => { throw new Error("navigation away") },
+    () => { throw Object.assign(new Error("cdp fatal"), { fatal: true }) },
+    () => rawSession,
+  ]
+  const mixedFound = await waitForHollowApiBrowserSession(async () => mixedSequence[mixedFatalCalls++](), 1000, {
+    pollMs: 1,
+    fatalGraceMs: 0,
+  })
+  expect(mixedFatalCalls).toBe(4)
+  expect(mixedFound.accessToken).toBe("raw-panel-token")
 
   let nonFatalCalls = 0
   expect(await waitForHollowApiBrowserSession(async () => {
@@ -566,13 +651,32 @@ test("HollowAPI 密钥解析复用已有可用密钥，优先 magpie、兼容分
     expect(calls[0].headers.get("x-device-id")).toBe(result.deviceId)
   })
 
-  await expect(resolveHollowApiApiKey(panelBase, "", undefined, "explicit")).rejects.toThrow("缺少 HollowAPI 访问令牌")
-  await expect(resolveHollowApiApiKey(panelBase, "panel-token", undefined, "explicit", undefined, "bad id"))
-    .rejects.toThrow("HollowAPI 设备 ID 格式无效")
+  await mockFetch(() => { throw Error("must not fetch") }, async calls => {
+    await expect(resolveHollowApiApiKey(panelBase, "", undefined, "explicit")).rejects.toThrow("缺少 HollowAPI 访问令牌")
+    await expect(resolveHollowApiApiKey(panelBase, "panel-token", undefined, "explicit", undefined, "bad id"))
+      .rejects.toThrow("HollowAPI 设备 ID 格式无效")
+    for (const invalidToken of ["bad\nsecret", "bad\r\nsecret", "panel token"]) {
+      let message = ""
+      try { await resolveHollowApiApiKey(panelBase, invalidToken, undefined, "explicit") } catch (error) {
+        message = String(error?.message ?? error)
+      }
+      expect(message).toBe("HollowAPI 访问令牌格式无效")
+      expect(message).not.toContain("secret")
+    }
+    expect(calls).toHaveLength(0)
+  })
   await mockFetch(() => profileReply(), async calls => {
     await expect(resolveHollowApiApiKey(panelBase, "panel-token", undefined, "   "))
       .rejects.toThrow("HollowAPI API key 不能为空")
-    expect(calls).toHaveLength(1)
+    for (const invalidKey of ["bad\nsecret", "bad\r\nsecret", "bad secret"]) {
+      let message = ""
+      try { await resolveHollowApiApiKey(panelBase, "panel-token", undefined, invalidKey) } catch (error) {
+        message = String(error?.message ?? error)
+      }
+      expect(message).toBe("HollowAPI API key 格式无效")
+      expect(message).not.toContain("secret")
+    }
+    expect(calls).toHaveLength(4)
   })
 })
 
@@ -707,9 +811,14 @@ test("HollowAPI 密钥解析严格校验响应格式、错误与并发串行", a
       return listReply([tokenRow({ id: 1 })], { total: 4 })
     }
     throw Error("unexpected create")
-  }, async () => {
+  }, async calls => {
     await expect(resolveHollowApiApiKey(panelBase, "fixture-panel-token"))
       .rejects.toThrow("HollowAPI API 密钥列表分页不完整，未创建新密钥")
+    const listCalls = calls.filter(call => call.url.pathname === "/api/token/")
+    expect(listCalls).toHaveLength(2)
+    expect(listCalls.every(call => call.method === "GET")).toBe(true)
+    expect(calls.filter(call => call.method === "POST" && call.url.pathname === "/api/token/")).toHaveLength(0)
+    expect(calls).toHaveLength(3)
   })
   await mockFetch(call => {
     if (call.url.pathname === "/api/user/self") return profileReply()
@@ -721,12 +830,65 @@ test("HollowAPI 密钥解析严格校验响应格式、错误与并发串行", a
   })
   await mockFetch(call => {
     if (call.url.pathname === "/api/user/self") return profileReply()
-    if (call.url.pathname === "/api/token/") return listReply([tokenRow()])
-    if (call.url.pathname === "/api/token/7/key") return Response.json({ success: true, data: { key: "" } })
+    if (call.url.pathname === "/api/token/") {
+      const page = call.url.searchParams.get("p")
+      expect(call.url.searchParams.get("size")).toBe("100")
+      if (page === "1") {
+        return listReply([
+          tokenRow({ id: 1, name: "other" }),
+          tokenRow({ id: 2, name: "other" }),
+        ], { total: 6, page_size: 2 })
+      }
+      if (page === "2") {
+        return listReply([
+          tokenRow({ id: 3, name: "other" }),
+          tokenRow({ id: 4, name: "other" }),
+        ], { total: 4, page_size: 2 })
+      }
+      if (page === "3") {
+        return listReply([
+          tokenRow({ id: 5, name: "other" }),
+          tokenRow({ id: 6, name: "magpie" }),
+        ], { total: 4, page_size: 2 })
+      }
+      throw Error(`unexpected page ${page}`)
+    }
+    if (call.url.pathname === "/api/token/6/key") return Response.json({ success: true, data: "descending-total-key" })
+    throw Error(`unexpected ${call.method} ${call.url.pathname}`)
+  }, async calls => {
+    const result = await resolveHollowApiApiKey(panelBase, "fixture-panel-token")
+    expect(result.key).toBe("sk-descending-total-key")
+    expect(calls.map(call => `${call.method} ${call.url.pathname}${call.url.search}`)).toEqual([
+      "GET /api/user/self",
+      "GET /api/token/?p=1&size=100",
+      "GET /api/token/?p=2&size=100",
+      "GET /api/token/?p=3&size=100",
+      "POST /api/token/6/key",
+    ])
+  })
+  for (const rawKey of ["", "bad\nsecret", "bad\r\nsecret", "bad secret"]) {
+    await mockFetch(call => {
+      if (call.url.pathname === "/api/user/self") return profileReply()
+      if (call.url.pathname === "/api/token/") return listReply([tokenRow()])
+      if (call.url.pathname === "/api/token/7/key") return Response.json({ success: true, data: { key: rawKey } })
+      throw Error("unexpected")
+    }, async () => {
+      let message = ""
+      try { await resolveHollowApiApiKey(panelBase, "fixture-panel-token") } catch (error) {
+        message = String(error?.message ?? error)
+      }
+      expect(message).toBe("HollowAPI 返回的 API key 格式异常")
+      expect(message).not.toContain("secret")
+    })
+  }
+  await mockFetch(call => {
+    if (call.url.pathname === "/api/user/self") return profileReply()
+    if (call.url.pathname === "/api/token/" && call.method === "GET") return listReply([tokenRow()])
+    if (call.url.pathname === "/api/token/7/key") return Response.json({ success: true, data: { key: "  trimmed-raw-key  " } })
     throw Error("unexpected")
   }, async () => {
-    await expect(resolveHollowApiApiKey(panelBase, "fixture-panel-token"))
-      .rejects.toThrow("HollowAPI 返回的 API key 格式异常")
+    const result = await resolveHollowApiApiKey(panelBase, "fixture-panel-token")
+    expect(result.key).toBe("sk-trimmed-raw-key")
   })
   await mockFetch(call => {
     if (call.url.pathname === "/api/user/self") return profileReply()
@@ -764,7 +926,7 @@ test("HollowAPI 密钥解析严格校验响应格式、错误与并发串行", a
     if (call.url.pathname === "/api/token/7/key") return Response.json({ success: true, data: "raw-key" })
     throw Error(`unexpected ${call.url.pathname}`)
   }, async () => {
-    const first = resolveHollowApiApiKey(panelBase, "fixture-panel-token")
+    const first = resolveHollowApiApiKey(`${panelBase}/`, " fixture-panel-token ")
     const second = resolveHollowApiApiKey(panelBase, "fixture-panel-token")
     await new Promise(resolve => setTimeout(resolve, 10))
     expect(calls).toBe(1)
@@ -844,7 +1006,13 @@ test("HollowAPI 签到状态规范化与窗口显示", () => {
   expect(stringy.astra).toEqual({ limitUsd: 5, usedUsd: 0.5 })
 
   const disabled = normalizeHollowApiCheckin(rewardsData({ enabled: false, claimed_today: true }))
-  expect(disabled).toMatchObject({ enabled: false, done: true, canClaim: false })
+  expect(disabled).toEqual({
+    enabled: false, done: false, canClaim: false, streak: undefined,
+    nextDay: undefined, nextClaimSec: undefined, ladder: [], nextReward: undefined,
+    telegramLinked: false, inTgChannel: false, telegramReady: false,
+  })
+  expect(normalizeHollowApiCheckin({ enabled: false })).toEqual(disabled)
+  expect(normalizeHollowApiCheckin({ enabled: false, claimed_today: "broken", current_streak: "broken" })).toEqual(disabled)
   expect(normalizeHollowApiCheckin({ claimed_today: false, current_streak: 0, astra: {} }).astra).toBeUndefined()
   expect(normalizeHollowApiCheckin({ claimed_today: false, current_streak: 0, astra: { limit_usd: null } }).astra).toBeUndefined()
 
@@ -875,9 +1043,14 @@ test("HollowAPI 签到状态规范化与窗口显示", () => {
   }
 
   expect(hollowApiCheckinWindow(null)).toBeNull()
-  const disabledWindow = hollowApiCheckinWindow({ enabled: false, claimed_today: false, current_streak: 0 })
-  expect(disabledWindow).toMatchObject({ name: "每日签到", display: "当前未开放", aside: true })
-  expect(Date.parse(disabledWindow.resetsAt)).toBeGreaterThan(Date.now())
+  for (const disabledData of [
+    { enabled: false, claimed_today: false, current_streak: 0 },
+    { enabled: false },
+  ]) {
+    const disabledWindow = hollowApiCheckinWindow(disabledData)
+    expect(disabledWindow).toMatchObject({ name: "每日签到", display: "当前未开放", aside: true })
+    expect(Date.parse(disabledWindow.resetsAt)).toBeGreaterThan(Date.now())
+  }
 
   const claimedWindow = hollowApiCheckinWindow(rewardsData({
     claimed_today: true, current_streak: 4, next_claim_sec: 3600,
@@ -888,6 +1061,23 @@ test("HollowAPI 签到状态规范化与窗口显示", () => {
   const delta = Date.parse(claimedWindow.resetsAt) - Date.now()
   expect(delta).toBeGreaterThan(3590000)
   expect(delta).toBeLessThanOrEqual(3601000)
+
+  for (const nextClaimSec of [0, 1e14, 7 * 86400 + 1, Number.MAX_SAFE_INTEGER]) {
+    const fallbackWindow = hollowApiCheckinWindow({
+      claimed_today: true, current_streak: 1, next_claim_sec: nextClaimSec,
+    })
+    const fallback = new Date(fallbackWindow.resetsAt)
+    expect(Number.isNaN(fallback.getTime())).toBe(false)
+    expect([fallback.getUTCHours(), fallback.getUTCMinutes(), fallback.getUTCSeconds(), fallback.getUTCMilliseconds()])
+      .toEqual([0, 0, 0, 0])
+    expect(fallback.getTime()).toBeGreaterThan(Date.now())
+  }
+  const maxCountdownWindow = hollowApiCheckinWindow({
+    claimed_today: true, current_streak: 1, next_claim_sec: 7 * 86400,
+  })
+  const maxCountdownDelta = Date.parse(maxCountdownWindow.resetsAt) - Date.now()
+  expect(maxCountdownDelta).toBeGreaterThan(7 * 86400 * 1000 - 5000)
+  expect(maxCountdownDelta).toBeLessThanOrEqual(7 * 86400 * 1000)
 
   const midnightWindow = hollowApiCheckinWindow({ claimed_today: true, current_streak: 1 })
   const midnight = new Date(midnightWindow.resetsAt)
@@ -967,6 +1157,28 @@ test("HollowAPI 签到成功、已签到、停用与状态读取重试", async (
     const result = await performHollowApiCheckin({ site, token: "panel-token", deviceId, ua: "FixtureUA/1" })
     expect(result).toEqual({ outcome: "failed", message: "读取 HollowAPI 签到状态失败：timed out" })
     expect(calls).toHaveLength(1)
+    expect(calls.map(call => `${call.method} ${call.url.pathname}`)).toEqual(["GET /api/user/daily-rewards"])
+  })
+
+  await mockFetch(() => {
+    throw Object.assign(new Error("aborted"), { name: "AbortError" })
+  }, async calls => {
+    const result = await performHollowApiCheckin({ site, token: "panel-token", deviceId, ua: "FixtureUA/1" })
+    expect(result).toEqual({ outcome: "failed", message: "读取 HollowAPI 签到状态失败：aborted" })
+    expect(calls).toHaveLength(1)
+    expect(calls.map(call => `${call.method} ${call.url.pathname}`)).toEqual(["GET /api/user/daily-rewards"])
+  })
+
+  await mockFetch(() => {
+    throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" })
+  }, async calls => {
+    const result = await performHollowApiCheckin({ site, token: "panel-token", deviceId, ua: "FixtureUA/1" })
+    expect(result).toEqual({ outcome: "failed", message: "读取 HollowAPI 签到状态失败：ECONNRESET: socket hang up" })
+    expect(calls).toHaveLength(2)
+    expect(calls.map(call => `${call.method} ${call.url.pathname}`)).toEqual([
+      "GET /api/user/daily-rewards",
+      "GET /api/user/daily-rewards",
+    ])
   })
 
   await mockFetch(() => Response.json({
@@ -992,11 +1204,14 @@ test("HollowAPI 签到成功、已签到、停用与状态读取重试", async (
       .toEqual({ outcome: "failed", message: "HollowAPI 签到状态格式异常，未执行领取" })
     expect(calls).toHaveLength(1)
   })
-  await mockFetch(() => rewardsReply(rewardsData({ enabled: false })), async calls => {
-    expect(await performHollowApiCheckin({ site, token: "panel-token", deviceId }))
-      .toEqual({ outcome: "inactive", message: "HollowAPI 当前未开放每日签到" })
-    expect(calls).toHaveLength(1)
-  })
+  for (const disabledData of [rewardsData({ enabled: false }), { enabled: false }]) {
+    await mockFetch(() => rewardsReply(disabledData), async calls => {
+      expect(await performHollowApiCheckin({ site, token: "panel-token", deviceId }))
+        .toEqual({ outcome: "inactive", message: "HollowAPI 当前未开放每日签到" })
+      expect(calls).toHaveLength(1)
+      expect(calls[0].method).toBe("GET")
+    })
+  }
   await mockFetch(() => rewardsReply(rewardsData({ claimed_today: true, current_streak: 4 })), async calls => {
     expect(await performHollowApiCheckin({ site, token: "panel-token", deviceId }))
       .toEqual({ outcome: "done", streak: 4, message: "HollowAPI 今天已经签到" })
@@ -1008,11 +1223,11 @@ test("HollowAPI 签到领取的已领取、停用、Turnstile 与 Telegram 分�
   for (const [claim, expected] of [
     [
       { success: false, message: "Already claimed today" },
-      { outcome: "done", streak: 2, message: "HollowAPI 今天已经签到" },
+      { outcome: "done", streak: 3, message: "HollowAPI 今天已经签到" },
     ],
     [
       { success: false, message: "今日已签到" },
-      { outcome: "done", streak: 2, message: "HollowAPI 今天已经签到" },
+      { outcome: "done", streak: 3, message: "HollowAPI 今天已经签到" },
     ],
     [
       { success: false, message: "Daily rewards disabled" },
@@ -1306,7 +1521,11 @@ test("HollowAPI 密钥用量读取 /api/usage/token/，区分限额与不限额�
       expires_at: 0,
     } })
   }, async calls => {
-    const reading = await hollowApiUsage(site, apiAuth, "FixtureUA/1", controller.signal, { "x-route": "route-a" })
+    const reading = await hollowApiUsage(site, apiAuth, "FixtureUA/1", controller.signal, {
+      "x-route": "route-a",
+      authorization: "Bearer attacker-token",
+      Authorization: "Bearer attacker-token",
+    })
     expect(reading.balance).toBe("2 USD")
     expect(reading.error).toBeUndefined()
     expect(reading.windows).toHaveLength(1)
@@ -1341,9 +1560,27 @@ test("HollowAPI 密钥用量读取 /api/usage/token/，区分限额与不限额�
     expect(reading.error).toBeUndefined()
   })
 
-  await mockFetch(() => Response.json({ code: true, data: { total_used: 500000, total_available: 1000000, unlimited_quota: false } }), async () => {
-    const reading = await hollowApiUsage(site, { type: "api", metadata: { apiKey: "fixture-meta-key" } }, "FixtureUA/1")
+  await mockFetch(call => {
+    expect(call.headers.get("authorization")).toBe("Bearer fixture-meta-key")
+    return Response.json({ code: true, data: { total_used: 500000, total_available: 1000000, unlimited_quota: false } })
+  }, async () => {
+    const reading = await hollowApiUsage(site, { type: "api", metadata: { apiKey: "  fixture-meta-key  " } }, "FixtureUA/1")
     expect(reading.balance).toBe("2 USD")
+  })
+
+  for (const badKey of ["bad\nsecret", "bad\r\nsecret", "bad\x00secret", "bad secret", "bad\x7fsecret"]) {
+    await mockFetch(() => { throw Error("must not fetch") }, async calls => {
+      const reading = await hollowApiUsage(site, { type: "api", key: badKey }, "FixtureUA/1")
+      expect(reading).toEqual({ windows: [], error: "读取 HollowAPI 密钥用量失败：HollowAPI API key 格式无效" })
+      expect(reading.error).not.toContain("secret")
+      expect(calls).toHaveLength(0)
+    })
+  }
+  await mockFetch(() => { throw Error("must not fetch") }, async calls => {
+    const reading = await hollowApiUsage(site, apiAuth, "FixtureUA/1", undefined, { "x-test": "bad\nvalue" })
+    expect(reading.windows).toEqual([])
+    expect(reading.error.startsWith("读取 HollowAPI 密钥用量失败：")).toBe(true)
+    expect(calls).toHaveLength(0)
   })
 
   for (const data of [
@@ -1386,6 +1623,10 @@ test("HollowAPI 密钥用量读取 /api/usage/token/，区分限额与不限额�
   expect(usageEndpoint("https://hollowapi.cv/v1/").href).toBe("https://hollowapi.cv/api/usage/token/")
   expect(usageEndpoint("https://gateway.example.test/prefix/v1/").href)
     .toBe("https://gateway.example.test/prefix/api/usage/token/")
+  expect(usageEndpoint("https://gateway.example.test/prefix/v1//").href)
+    .toBe("https://gateway.example.test/prefix/api/usage/token/")
+  expect(usageEndpoint("https://hollowapi.cv/v1//").href)
+    .toBe("https://hollowapi.cv/api/usage/token/")
   expect(usageEndpoint("https://gateway.example.test/prefix").href)
     .toBe("https://gateway.example.test/prefix/api/usage/token/")
   for (const base of [
@@ -1489,6 +1730,24 @@ test("HollowAPI 插件用量为面板账号添加签到调度，API key 账号�
       "GET /api/user/self", "GET /api/user/daily-rewards",
     ])
   })
+
+  const originalTimeout = AbortSignal.timeout
+  try {
+    for (const name of ["TimeoutError", "AbortError"]) {
+      AbortSignal.timeout = () => AbortSignal.abort(Object.assign(new Error(`fixture ${name}`), { name }))
+      await mockFetch(() => { throw Error("must not fetch") }, async calls => {
+        const panelReading = await hooks.auth.usage(async () => panelAuth)
+        expect(panelReading.error).toBe("读取 HollowAPI 用量超时，请稍后重试")
+        expect(panelReading.balance).toBeUndefined()
+        expect(panelReading.windows.map(window => window.name)).toEqual(["每日自动签到调度"])
+        const keyReading = await hooks.auth.usage(async () => ({ type: "api", key: apiKey }))
+        expect(keyReading).toEqual({ windows: [], error: "读取 HollowAPI 用量超时，请稍后重试" })
+        expect(calls).toHaveLength(0)
+      })
+    }
+  } finally {
+    AbortSignal.timeout = originalTimeout
+  }
 
   const gatewayHooks = await HollowApiPlugin({}, {
     apiKeyHeaders: { "fixture-api-key": { "X-Key-Route": "key" } },
@@ -1612,6 +1871,27 @@ test("HollowAPI 网页令牌登录把访问令牌、设备 ID 与模型 API key 
     expect(explicitDeviceIds).toEqual([saved.metadata.deviceId])
     expect(calls).toHaveLength(1)
   })
+
+  expect(_internal.parseTokenInput(JSON.stringify({
+    success: true,
+    data: { access_token: " nested-token ", refresh_token: " nested-refresh " },
+  }))).toEqual({ accessToken: "nested-token", refreshToken: "nested-refresh" })
+  expect(_internal.parseTokenInput(JSON.stringify({
+    success: true,
+    data: { accessToken: "camel-nested-token" },
+  }))).toEqual({ accessToken: "camel-nested-token", refreshToken: "" })
+  expect(_internal.parseTokenInput(JSON.stringify({
+    access_token: " top-token ",
+    refresh_token: " top-refresh ",
+  }))).toEqual({ accessToken: "top-token", refreshToken: "top-refresh" })
+  for (const invalidTokenJson of [
+    JSON.stringify({ success: false, data: { access_token: "ignored" } }),
+    JSON.stringify({ data: { access_token: "not-success" } }),
+    JSON.stringify({ success: true, data: [] }),
+    JSON.stringify({ success: true, data: { access_token: "   " } }),
+  ]) {
+    expect(_internal.parseTokenInput(invalidTokenJson)).toEqual({ accessToken: "", refreshToken: "" })
+  }
 
   await mockFetch(() => { throw Error("must not fetch") }, async calls => {
     expect(await hooks.auth.methods[2].authorize({ accessToken: "" }))

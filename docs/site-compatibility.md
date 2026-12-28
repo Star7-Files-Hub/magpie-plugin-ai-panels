@@ -38,7 +38,7 @@
 
 原插件 `0.5.0` 在[刷新用量时调用 `tickLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1679)。`0.5.1` 在签到成功或确认当天已签后还会调用 [`drainLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1864) 处理积累的抽奖票和盲盒。
 
-多站版在[签到成功或确认已签后调用 `drainLottery`](../index.mjs#L1728)，优先开盲盒，再抽转盘，最多执行 20 次。插件还会在[刷新用量时调用 `tickLottery`](../index.mjs#L2092)，按新消费或已知待办单步抽奖或开盒。可通过 `sites.xingchi.lottery: false` 关闭这两种自动操作。其他预设不触发星驰抽奖。
+多站版在[签到成功或确认已签后调用 `drainLottery`](../index.mjs#L1770)，优先开盲盒，再抽转盘，最多执行 20 次。插件还会在[刷新用量时调用 `tickLottery`](../index.mjs#L2173)，按新消费或已知待办单步抽奖或开盒。可通过 `sites.xingchi.lottery: false` 关闭这两种自动操作。其他预设不触发星驰抽奖。
 0.6.12 在保留上述抽奖与开盒逻辑的基础上，对照星驰上游 `0.5.4` 的客户端身份和 GPT-6.3 Astra 参数更新了请求改写：GPT/Codex 模型使用至少 `codex_cli_rs/0.178.0` 的 UA，`gpt-6.3-astra` 支持 `persistent` 思考档位与 `priority` 服务档位；响应头前的可重放连接失败在 0.6.12 曾最多自动重试一次，后续增量修复已取消星驰 Responses POST 的连接级自动重发：fetch、流式预读或 JSON 正文读取阶段连接中断时返回明确的中文错误并保留底层错误 code/cause，避免重复生成或重复计费，调用方主动中止仍按原中止错误返回。模型历史归档默认按 15 条模型输出对齐，配置项 `repackQuantum` 可设为 1–60。项目继续采用 [MIT License](../LICENSE)，保留原有版权声明。
 
 ## 轻享 AI（gogo.aiqingxiang.xyz）
@@ -230,7 +230,7 @@ Magpie 账号设置界面不提供已有账号 metadata 的任意 JSON 编辑入
 ### 已实测确认（未登录只读）
 
 - `/` 与 `/rewards` 返回同一 SPA HTML（标题 `Hollow API`），主脚本为 `/static/js/index.64d5f1024a.js`；响应头包含 `X-Oneapi-Request-Id`。
-- `GET https://hollowapi.cv/api/status` 返回 `system_name: "Hollow API"`、`server_address: "https://hollowapi.cv"`、`checkin_enabled: false`、`turnstile_check: false`、`turnstile_site_key: ""`、`quota_display_type: "USD"`、`quota_per_unit: 500000`、`usd_exchange_rate: 7.3`；注册开启、邮箱验证关闭、OAuth/passkey 关闭、`login_encryption_enabled: false`。
+- `GET https://hollowapi.cv/api/status` 返回 `system_name: "Hollow API"`、`server_address: "https://hollowapi.cv"`、`checkin_enabled: false`、`turnstile_check: false`、`turnstile_site_key: ""`、`quota_display_type: "USD"`、`quota_per_unit: 500000`、`usd_exchange_rate: 7.3`；注册开启、邮箱验证关闭、OAuth/passkey 关闭、`password_login_encryption_enabled: false`。
 - 未授权 API 返回 HTTP 401 JSON `{"code":"AUTH_UNAUTHORIZED","message":"Unauthorized, invalid access token","success":false}`。`/logo.png` 为 128×128 PNG（9,945 字节），已保存为 `icons/hollowapi.png.base64`。
 
 ### 从前端源码推断（未使用真实账号验证授权响应）

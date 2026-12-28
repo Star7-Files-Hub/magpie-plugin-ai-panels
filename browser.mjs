@@ -292,19 +292,20 @@ export function hollowApiSessionExpression(targetOrigin) {
     const headers = { accept: "application/json", "Cache-Control": "no-cache, no-store" };
     if (deviceId) headers["X-Device-Id"] = deviceId;
     try {
-      const response = await fetch("/api/user/auth/refresh", {
-        method: "POST", credentials: "include", redirect: "error", headers,
-      });
+      const init = { method: "POST", credentials: "include", redirect: "error", headers };
+      if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") init.signal = AbortSignal.timeout(12000);
+      const response = await fetch("/api/user/auth/refresh", init);
       let body = null;
       try { body = await response.json(); } catch {}
       const data = body && body.success === true && body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data : null;
-      if (!response.ok || !data) {
+      if (!response.ok) {
         return {
           hollowApiStatus: response.status,
           hollowApiCode: body && typeof body.code === "string" ? body.code : "",
           hollowApiError: body && typeof body.message === "string" && body.message.trim() ? body.message.trim() : "HTTP " + response.status,
         };
       }
+      if (!data) return { hollowApiStatus: response.status, hollowApiCode: "", hollowApiError: "refresh response format invalid" };
       const user = data.user && typeof data.user === "object" && !Array.isArray(data.user) ? data.user : null;
       const session = data.session && typeof data.session === "object" && !Array.isArray(data.session) ? data.session : null;
       const token = typeof data.access_token === "string" ? data.access_token.trim() : "";
@@ -384,7 +385,7 @@ export async function waitForHollowApiBrowserSession(
       if (error?.fatal) {
         const text = String(error.message ?? error)
         if (trackFatal(text)) fatalDue = text
-      }
+      } else resetFatal()
       // Transient CDP/navigation failures are retried until the login deadline.
     }
     if (fatalDue) throw new Error(`读取 HollowAPI 会话失败：${fatalDue}`)

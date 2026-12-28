@@ -96,7 +96,7 @@ HollowAPI 的账号登录链接为 [https://hollowapi.cv/sign-up?aff=132m](https
 
 也可以选择「HollowAPI 网页令牌（可自动签到）」，填写浏览器登录后由 `/api/user/auth/refresh` 返回的 `access_token`，可选填现有模型 API key。插件会复用浏览器会话中的设备 ID（`hollow_device_id` 本地存储或 `hollow_did` Cookie），没有时生成并保存 `dev_` 加 24 位十六进制的 `X-Device-Id`。面板请求同时发送 `Authorization: Bearer <访问令牌>` 与 `X-Device-Id`，不需要 `New-Api-User`。访问令牌只保存在页面内存中，重新登录或刷新页面后旧令牌可能失效，此时需要重新登录或重新获取令牌。模型 API key 单独用于网关；未手动指定 key 时，插件优先复用可用的 `magpie` key，其次复用其他可用 key，仅在列表完整且没有可用 key 时才创建 `magpie`。
 
-面板登录和网页令牌登录提供每日签到所需的网页会话。HollowAPI 的每日签到接口为 `GET /api/user/daily-rewards` 与 `POST /api/user/daily-rewards/claim`（无请求体）；公开 `/api/status` 中旧接口的 `checkin_enabled` 为 `false`，插件不使用 `/api/user/checkin`。签到状态读取 `claimed_today`、`current_streak`、`next_claim_sec`、`next_day`、`ladder`、`telegram_linked`、`in_tg_channel` 与可选的 `astra` 额度。插件先读取签到状态，仅在签到开启且 `claimed_today: false` 时领取一次；领取结果不明确或连接中断时只读复查状态，不重复提交领取，也不猜测奖励额度。页面提示需先通过 [@Hollowapibot](https://t.me/Hollowapibot) 绑定 Telegram 并加入 [@Hollowapi](https://t.me/Hollowapi) 才能解锁奖励；插件在签到状态中提示该条件，若领取被站点拒绝也会提示先在网站完成绑定与加入。当前只读核对的 `/api/status` 为 `turnstile_check: false`；若站点日后开启 Turnstile 人机验证，插件不会绕过，会提示到网站手动签到。模型列表走 `GET /v1/models`，密钥用量走 `GET /api/usage/token/`；有面板会话时，用量页并行读取 `/api/user/self` 与每日签到状态，余额按每 500,000 原始额度为 1 USD 显示。
+面板登录和网页令牌登录提供每日签到所需的网页会话。HollowAPI 的每日签到接口为 `GET /api/user/daily-rewards` 与 `POST /api/user/daily-rewards/claim`（无请求体）；公开 `/api/status` 中旧接口的 `checkin_enabled` 为 `false`，插件不使用 `/api/user/checkin`。签到状态读取 `claimed_today`、`current_streak`、`next_claim_sec`、`next_day`、`ladder`、`telegram_linked`、`in_tg_channel` 与可选的 `astra` 额度。插件先读取签到状态，仅在签到开启且 `claimed_today: false` 时领取一次；领取结果不明确或连接中断时只读复查状态，不重复提交领取，也不猜测奖励额度。页面提示需先通过 [@Hollowapibot](https://t.me/Hollowapibot) 绑定 Telegram 并加入 [@Hollowapi](https://t.me/Hollowapi) 才能解锁奖励；插件在签到状态中提示该条件；领取被站点以 Telegram 限制拒绝时提示先在网站完成绑定与加入。当前只读核对的 `/api/status` 为 `turnstile_check: false`；若站点日后开启 Turnstile 人机验证，插件不会绕过，会提示到网站手动签到。模型列表走 `GET /v1/models`，密钥用量走 `GET /api/usage/token/`；有面板会话时，用量页并行读取 `/api/user/self` 与每日签到状态，余额按每 500,000 原始额度为 1 USD 显示。
 
 ### FreeGG 登录与上下文窗口
 
@@ -357,7 +357,7 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
   每日签到调用 `GET /api/user/daily-rewards` 与 `POST /api/user/daily-rewards/claim`（无请求体），读取 `claimed_today`、`current_streak`、`next_claim_sec`、`next_day`、`ladder`、`telegram_linked`、`in_tg_channel` 与可选的 `astra`；旧 `/api/user/checkin` 在公开状态中为 `checkin_enabled: false`，不使用。
   浏览器登录在页面上下文调用 `POST /api/user/auth/refresh` 读取 Cookie 会话，访问令牌只在页面内存中；插件保存访问令牌和设备 ID，不保存浏览器 Cookie，也不提示 refresh token。
   面板请求发送 `Authorization: Bearer <访问令牌>` 与 `X-Device-Id`，不发送 `New-Api-User`；设备 ID 优先复用浏览器会话中的 `hollow_device_id`/`hollow_did`，否则生成并保存 `dev_` 加 24 位十六进制。
-  领取结果不明确或连接中断时只读复查状态一次，不重复提交领取，也不猜测奖励；状态 GET 遇连接级错误最多补试一次。签到状态在未绑定 Telegram 或未加入 `@Hollowapi` 时显示提示，领取被站点拒绝时也会提示先在网站完成绑定与加入；Turnstile 人机验证不绕过，直接提示到网站手动签到。
+  领取结果不明确或连接中断时只读复查状态一次，不重复提交领取，也不猜测奖励；状态 GET 遇连接级错误最多补试一次。签到状态在未绑定 Telegram 或未加入 `@Hollowapi` 时显示提示，领取被站点以 Telegram 限制拒绝时提示先在网站完成绑定与加入；Turnstile 人机验证不绕过，直接提示到网站手动签到。
   密钥列表按分页返回的唯一有效 ID 计数判断是否完整；异常分页、重复页或格式异常时不会误判为“未创建新密钥”，创建后复查异常会单独提示密钥已创建但重新读取失败。每 500,000 原始额度显示为 1 USD；有面板会话时并行读取 `/api/user/self` 与每日签到状态，仅 API key 时读取 `GET /api/usage/token/`，不限额密钥只显示已用额度。
 - OpenMinds、OmniAI、轻享 AI 与雍和 AI 的网关用量接口不可用时，有网页会话的账号回退读取面板余额和签到状态。
   没有网页会话时显示用量接口错误，不影响模型请求。

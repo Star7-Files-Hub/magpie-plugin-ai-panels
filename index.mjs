@@ -616,9 +616,21 @@ function parseTokenInput(raw) {
   if (text.startsWith("{")) {
     try {
       const obj = JSON.parse(text)
-      return {
-        accessToken: String(obj.access_token ?? obj.accessToken ?? obj.token ?? "").trim(),
-        refreshToken: String(obj.refresh_token ?? obj.refreshToken ?? "").trim(),
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        const pick = (source, keys) => {
+          for (const key of keys) {
+            const value = source?.[key]
+            if (value === undefined || value === null) continue
+            const result = String(value).trim()
+            if (result) return result
+          }
+          return ""
+        }
+        const data = obj.success === true && obj.data && typeof obj.data === "object" && !Array.isArray(obj.data) ? obj.data : null
+        return {
+          accessToken: pick(obj, ["access_token", "accessToken", "token"]) || pick(data, ["access_token", "accessToken", "token"]),
+          refreshToken: pick(obj, ["refresh_token", "refreshToken"]) || pick(data, ["refresh_token", "refreshToken"]),
+        }
       }
     } catch {
       // 不是 JSON，当作裸 token
@@ -2054,9 +2066,19 @@ async function createSitePlugin(input, options, preset) {
             gatewayRequestHeaders(auth, key, url, "GET")), auth)
         }
         if (isHollowApi) {
-          const url = hollowApiUsageEndpoint(baseUrl).href
-          return withCheckinStatus(await hollowApiUsage(site, auth, ua, AbortSignal.timeout(15000),
-            gatewayRequestHeaders(auth, key, url, "GET")), auth)
+          let reading
+          try {
+            const url = hollowApiUsageEndpoint(baseUrl).href
+            reading = await hollowApiUsage(site, auth, ua, AbortSignal.timeout(15000),
+              gatewayRequestHeaders(auth, key, url, "GET"))
+          } catch (error) {
+            const timeout = error?.name === "TimeoutError" || error?.name === "AbortError" || error?.code === "ABORT_ERR"
+            reading = {
+              windows: [],
+              error: timeout ? "读取 HollowAPI 用量超时，请稍后重试" : `读取 HollowAPI 用量失败：${String(error?.message ?? error)}`,
+            }
+          }
+          return withCheckinStatus(reading, auth)
         }
         if (site.panelKind === "ninek") {
           return withCheckinStatus(await ninekUsage(site, auth, ua, AbortSignal.timeout(15000),

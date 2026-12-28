@@ -56,8 +56,11 @@ function resolveDeviceId(value) {
 }
 
 export function formatHollowApiQuota(raw) {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return "0"
   const value = raw / HOLLOWAPI_QUOTA_PER_UNIT
-  const text = value.toFixed(6).replace(/\.?0+$/, "")
+  if (!Number.isFinite(value)) return "0"
+  const fixed = value.toFixed(6)
+  const text = fixed.includes(".") && !/[eE]/.test(fixed) ? fixed.replace(/\.?0+$/, "") : fixed
   return text === "" || text === "-0" ? "0" : text
 }
 
@@ -71,7 +74,7 @@ function endpoint(base, path) {
   if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash) {
     throw new TypeError("HollowAPI 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
   }
-  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /(?:^|\/)\.\.(?:\/|\?|$)/.test(path)) {
+  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") || /(?:^|\/)\.\.(?:\/|\?|$)/.test(path) || /%(?:2e|2f|5c)/i.test(path)) {
     throw new TypeError("HollowAPI 接口路径无效")
   }
   const url = new URL(`${root.href.replace(/\/+$/, "")}${path}`)
@@ -86,13 +89,15 @@ export function usageEndpoint(base) {
   if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash) {
     throw new TypeError("HollowAPI 地址必须是 HTTPS URL（不允许明文 HTTP），不能包含账号密码、查询参数和片段")
   }
-  const prefix = root.pathname.replace(/\/v1\/?$/, "").replace(/\/+$/, "")
+  const prefix = root.pathname.replace(/\/+$/, "").replace(/\/v1$/, "")
   return endpoint(`${root.origin}${prefix}`, "/api/usage/token/")
 }
 
 export function hollowApiExpired(result) {
   return result?.status === 401 ||
-    /Unauthorized|invalid access token|not logged in|AUTH_UNAUTHORIZED|AUTH_SESSION_(?:INVALID|EXPIRED)|access token (?:expired|invalid)/i.test(String(result?.message ?? ""))
+    /Unauthorized|invalid access token|not logged in|AUTH_UNAUTHORIZED|AUTH_SESSION_(?:INVALID|EXPIRED)|TOKEN_EXPIRED|access token (?:expired|invalid)/i.test(
+      `${String(result?.code ?? "")} ${String(result?.message ?? "")}`,
+    )
 }
 
 export const HOLLOWAPI_EXPIRED_MESSAGE = "HollowAPI 访问令牌已失效，请重新通过浏览器登录，或在网站重新获取访问令牌"
@@ -140,11 +145,13 @@ export async function hollowApiRequest(panelBase, path, { token, deviceId, metho
   signal?.throwIfAborted()
   const url = endpoint(panelBase, path)
   if (!nonempty(token)) throw new TypeError("缺少 HollowAPI 访问令牌")
+  const bearer = token.trim()
+  if (!/^[\x21-\x7e]+$/.test(bearer)) throw new TypeError("HollowAPI 访问令牌格式无效")
   const device = deviceId === undefined || deviceId === null || deviceId === "" ? "" : normalizeHollowApiDeviceId(deviceId)
   if (deviceId !== undefined && deviceId !== null && deviceId !== "" && !device) throw new TypeError("HollowAPI 设备 ID 格式无效")
   const headers = new Headers({
     accept: "application/json",
-    authorization: `Bearer ${token.trim()}`,
+    authorization: `Bearer ${bearer}`,
   })
   if (device) headers.set("x-device-id", device)
   if (ua) headers.set("user-agent", ua)
@@ -183,7 +190,10 @@ function usableKey(row) {
 }
 
 export async function resolveHollowApiApiKey(panelBase, token, ua, explicitKey, signal, deviceId) {
-  const scope = `${panelBase}\n${createHash("sha256").update(String(token ?? "")).digest("hex")}`
+  let baseOrigin
+  try { baseOrigin = new URL(panelBase).origin } catch { baseOrigin = String(panelBase ?? "") }
+  const bearer = typeof token === "string" ? token.trim() : String(token ?? "").trim()
+  const scope = `${baseOrigin}\n${createHash("sha256").update(bearer).digest("hex")}`
   const previous = keyLookups.get(scope) ?? Promise.resolve()
   const current = previous.catch(() => {}).then(async () => {
     signal?.throwIfAborted()
@@ -195,7 +205,9 @@ export async function resolveHollowApiApiKey(panelBase, token, ua, explicitKey, 
     }
     if (explicitKey !== undefined && explicitKey !== "") {
       if (!nonempty(explicitKey)) throw new TypeError("HollowAPI API key 不能为空")
-      return { key: explicitKey.trim(), profile, deviceId: device }
+      const key = explicitKey.trim()
+      if (!/^[\x21-\x7e]+$/.test(key)) throw new TypeError("HollowAPI API key 格式无效")
+      return { key, profile, deviceId: device }
     }
     const list = async (recheck = false) => {
       const formatMessage = recheck ? HOLLOWAPI_KEY_RECHECK_FORMAT : HOLLOWAPI_KEY_LIST_FORMAT
@@ -263,8 +275,8 @@ export async function resolveHollowApiApiKey(panelBase, token, ua, explicitKey, 
     }
     const raw = requireSuccess(await request(`/api/token/${encodeURIComponent(selected.id)}/key`, { method: "POST" }), "读取 HollowAPI API 密钥失败")
     const rawKey = typeof raw === "string" ? raw : object(raw) && nonempty(raw.key) ? raw.key : ""
-    if (!nonempty(rawKey)) throw new Error("HollowAPI 返回的 API key 格式异常")
     const value = rawKey.trim()
+    if (!nonempty(value) || !/^[\x21-\x7e]+$/.test(value)) throw new Error("HollowAPI 返回的 API key 格式异常")
     return { key: value.startsWith("sk-") ? value : `sk-${value}`, profile, deviceId: device }
   })
   keyLookups.set(scope, current)
@@ -274,7 +286,14 @@ export async function resolveHollowApiApiKey(panelBase, token, ua, explicitKey, 
 export function normalizeHollowApiCheckin(data) {
   if (!object(data)) return null
   if (data.enabled !== undefined && typeof data.enabled !== "boolean") return null
-  const enabled = data.enabled !== false
+  if (data.enabled === false) {
+    return {
+      enabled: false, done: false, canClaim: false, streak: undefined,
+      nextDay: undefined, nextClaimSec: undefined, ladder: [], nextReward: undefined,
+      telegramLinked: false, inTgChannel: false, telegramReady: false,
+    }
+  }
+  const enabled = true
   if (typeof data.claimed_today !== "boolean") return null
   const streak = count(data.current_streak)
   if (streak === undefined) return null
@@ -321,6 +340,13 @@ export function normalizeHollowApiCheckin(data) {
   }
 }
 
+function claimResetAt(nextClaimSec) {
+  if (!Number.isFinite(nextClaimSec) || nextClaimSec <= 0 || nextClaimSec > 7 * 86400) return undefined
+  const timestamp = Date.now() + nextClaimSec * 1000
+  if (!Number.isFinite(timestamp) || timestamp > 8.64e15) return undefined
+  return new Date(timestamp).toISOString()
+}
+
 export function hollowApiCheckinWindow(data) {
   const state = normalizeHollowApiCheckin(data)
   if (!state) return null
@@ -329,9 +355,7 @@ export function hollowApiCheckinWindow(data) {
       : `今日可签到 · 第 ${state.nextDay} 天${state.nextReward ? `（${state.nextReward}）` : ""}${state.telegramReady ? "" : " · 需绑定 Telegram 并加入 @Hollowapi"}`
   // The rewards API exposes a countdown once today's reward is claimed;
   // otherwise fall back to the daily UTC reset estimate.
-  const resetsAt = state.done && state.nextClaimSec !== undefined
-    ? new Date(Date.now() + state.nextClaimSec * 1000).toISOString()
-    : nextUtcMidnight()
+  const resetsAt = (state.done && state.nextClaimSec !== undefined ? claimResetAt(state.nextClaimSec) : undefined) ?? nextUtcMidnight()
   return { name: "每日签到", display, resetsAt, aside: true }
 }
 
@@ -388,8 +412,8 @@ export async function performHollowApiCheckin({ site, token, deviceId, ua, signa
         message: `HollowAPI 签到成功 · 第 ${state.nextDay} 天${state.nextReward ? `（${state.nextReward}）` : ""}`,
       }
     }
-    if (alreadyClaimed(claim.message)) return { outcome: "done", streak: state.streak, message: "HollowAPI 今天已经签到" }
     if (checkinDisabled(claim.message)) return { outcome: "inactive", message: "HollowAPI 当前未开放每日签到" }
+    if (alreadyClaimed(claim.message)) return { outcome: "done", streak: state.streak + 1, message: "HollowAPI 今天已经签到" }
     if (/Turnstile/i.test(claim.message)) {
       return { outcome: "failed", message: "HollowAPI 要求完成 Turnstile 人机验证，插件不会绕过验证码，请在网站手动签到" }
     }
@@ -415,7 +439,7 @@ export async function performHollowApiCheckin({ site, token, deviceId, ua, signa
     }
     return {
       outcome: "failed",
-      message: `HollowAPI 签到失败：${claim.ok ? "领取结果格式异常" : claim.message}；未重复发送领取请求`,
+      message: `HollowAPI 签到失败：${claim.message}；未重复发送领取请求`,
     }
   } catch (error) {
     return { outcome: "failed", message: `HollowAPI 签到请求失败：${requestFailure(error)}` }
@@ -491,16 +515,16 @@ export async function hollowApiUsage(site, auth, ua, signal, gatewayHeaders = {}
     }
     return out
   }
-  const key = auth?.key ?? auth?.access ?? auth?.metadata?.apiKey
-  if (!nonempty(key)) return { windows: [], error: "没有登录 HollowAPI" }
-  let url
-  try { url = usageEndpoint(site.baseUrl) } catch (error) {
-    return { windows: [], error: `读取 HollowAPI 密钥用量失败：${String(error?.message ?? error)}` }
-  }
-  const headers = new Headers({ accept: "application/json", authorization: `Bearer ${key}` })
-  if (ua) headers.set("user-agent", ua)
-  for (const [name, value] of new Headers(gatewayHeaders)) headers.set(name, value)
+  const rawKey = auth?.key ?? auth?.access ?? auth?.metadata?.apiKey
+  if (!nonempty(rawKey)) return { windows: [], error: "没有登录 HollowAPI" }
+  const key = rawKey.trim()
+  if (!/^[\x21-\x7e]+$/.test(key)) return { windows: [], error: "读取 HollowAPI 密钥用量失败：HollowAPI API key 格式无效" }
   try {
+    const url = usageEndpoint(site.baseUrl)
+    const headers = new Headers({ accept: "application/json" })
+    if (ua) headers.set("user-agent", ua)
+    for (const [name, value] of new Headers(gatewayHeaders)) headers.set(name, value)
+    headers.set("authorization", `Bearer ${key}`)
     const response = await fetch(url, { headers, redirect: "error", signal: signal ?? AbortSignal.timeout(15000) })
     signal?.throwIfAborted()
     const body = await readJsonBody(response)
