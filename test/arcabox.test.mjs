@@ -480,6 +480,54 @@ test("Arcabox 读取签到状态区分会话过期、业务失败、格式异常
   })
 })
 
+test("Arcabox 初始读取遇到 HTTP 200 未开放签到线索时按未开放处理而非格式异常", async () => {
+  const requestSite = { panelBaseUrl: panelBase }
+  for (const reply of [
+    () => Response.json({ reason: "CHECKIN_DISABLED" }),
+    () => Response.json({ message: "balance check-in is not enabled" }),
+    () => Response.json({ reason: "CHECKIN_DISABLED", message: "unavailable" }),
+  ]) {
+    await mockFetch(reply, async calls => {
+      expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
+        .toEqual({ outcome: "inactive", message: "Arcabox 当前未开放每日签到" })
+      expect(calls.map(call => call.method)).toEqual(["GET"])
+    })
+  }
+  await mockFetch(() => Response.json({ message: "unexpected payload" }), async calls => {
+    expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
+      .toEqual({ outcome: "failed", message: "Arcabox 签到状态格式异常，未执行领取" })
+    expect(calls.map(call => call.method)).toEqual(["GET"])
+  })
+})
+
+test("Arcabox 领取成功响应优先按结构化状态判断，未开放直接返回且不复查", async () => {
+  const requestSite = { panelBaseUrl: panelBase }
+  await mockFetch(call => call.method === "POST"
+    ? statusReply({ enabled: false })
+    : statusReply(stateData()), async calls => {
+    expect(await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" }))
+      .toEqual({ outcome: "inactive", message: "Arcabox 当前未开放每日签到" })
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+    expect(calls.filter(call => call.method === "GET")).toHaveLength(1)
+  })
+
+  for (const message of ["check-in is disabled", "签到功能未开启"]) {
+    await mockFetch(call => call.method === "POST"
+      ? Response.json({
+        code: 0, message,
+        data: stateData({
+          checked_in: true,
+          entries: [{ date: "2026-12-27", amount: 0.5 }, { date: "2026-12-28", amount: 1.25 }],
+        }),
+      })
+      : statusReply(stateData()), async calls => {
+      const result = await performArcaboxCheckin({ site: requestSite, token: "arcabox-access" })
+      expect(result).toEqual({ outcome: "claimed", credit: 1.25, message: "Arcabox 签到成功，获得 1.25 额度" })
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+    })
+  }
+})
+
 test("Arcabox 会话过期时只续期一次并在重试时使用新令牌", async () => {
   const requestSite = { panelBaseUrl: panelBase }
   let refreshCalls = 0

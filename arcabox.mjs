@@ -353,7 +353,10 @@ export async function performArcaboxCheckin({ site, token, ua, refresh, signal }
       return { outcome: "failed", message: `读取 Arcabox 签到状态失败：${read.message}` }
     }
     const state = normalizeArcaboxCheckin(read.data)
-    if (!state) return { outcome: "failed", message: "Arcabox 签到状态格式异常，未执行领取" }
+    if (!state) {
+      if (checkinDisabled(read)) return { outcome: "inactive", message: ARCABOX_DISABLED_MESSAGE }
+      return { outcome: "failed", message: "Arcabox 签到状态格式异常，未执行领取" }
+    }
     if (!state.enabled) return { outcome: "inactive", message: ARCABOX_DISABLED_MESSAGE }
     if (state.done) return { outcome: "done", message: "Arcabox 今天已经签到" }
     if (!state.canClaim) return { outcome: "ineligible", message: ineligibleMessage(state) }
@@ -370,7 +373,6 @@ export async function performArcaboxCheckin({ site, token, ua, refresh, signal }
       }
     }
     if (arcaboxExpired(claim)) return { outcome: "failed", message: ARCABOX_EXPIRED_MESSAGE }
-    if (checkinDisabled(claim)) return { outcome: "inactive", message: ARCABOX_DISABLED_MESSAGE }
     if (claim.ok) {
       const after = normalizeArcaboxCheckin(claim.data)
       if (after?.enabled && after.done) {
@@ -382,7 +384,10 @@ export async function performArcaboxCheckin({ site, token, ua, refresh, signal }
         // do not guess a figure that the site did not publish.
         return { outcome: "claimed", message: "Arcabox 签到成功" }
       }
+      if (after?.enabled === false) return { outcome: "inactive", message: ARCABOX_DISABLED_MESSAGE }
+      if (!after && checkinDisabled(claim)) return { outcome: "inactive", message: ARCABOX_DISABLED_MESSAGE }
     } else {
+      if (checkinDisabled(claim)) return { outcome: "inactive", message: ARCABOX_DISABLED_MESSAGE }
       if (alreadyCheckedIn(claim)) return { outcome: "done", message: "Arcabox 今天已经签到" }
       if (captchaRequired(claim)) {
         return { outcome: "failed", message: "Arcabox 要求完成人机验证，插件不会绕过验证码，请在网站手动签到" }
