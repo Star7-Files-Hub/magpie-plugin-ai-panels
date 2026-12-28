@@ -917,7 +917,7 @@ test("Elysia 签到状态解析与用量窗口按火花显示，异常数据返�
   expect(elysiaCheckinWindow({ enabled: true })).toBe(null)
 })
 
-test("Elysia 签到先读状态再领取，成功后返回原始奖励额度", async () => {
+test("Elysia 签到先读状态再领取，成功后返回火花奖励额度", async () => {
   const requestSite = { panelBaseUrl: panelBase }
   await mockFetch(() => { throw Error("must not fetch") }, async calls => {
     expect((await performElysiaCheckin({ site: requestSite, token: "", uid: "42" })).outcome).toBe("ineligible")
@@ -935,7 +935,7 @@ test("Elysia 签到先读状态再领取，成功后返回原始奖励额度", a
     return call.method === "POST" ? claimReply() : statusReply()
   }, async calls => {
     const result = await performElysiaCheckin({ site: requestSite, token: "access-token", uid: 42, ua: "FixtureUA/1" })
-    expect(result).toEqual({ outcome: "claimed", credit: 750000, message: "Elysia 签到成功，获得 1.5 火花" })
+    expect(result).toEqual({ outcome: "claimed", credit: 1.5, message: "Elysia 签到成功，获得 1.5 火花" })
     expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
     expect(calls[1].init.body).toBeUndefined()
   })
@@ -945,6 +945,134 @@ test("Elysia 签到先读状态再领取，成功后返回原始奖励额度", a
     const result = await performElysiaCheckin({ site: requestSite, token: "access-token", uid: "42" })
     expect(result).toMatchObject({ outcome: "claimed", credit: 0, message: "Elysia 签到成功，获得 0 火花" })
     expect(calls).toHaveLength(2)
+  })
+})
+
+test("Elysia 签到奖励按火花单位返回数值，performElysiaCheckin 与 auth.checkin 双入口一致", async () => {
+  const requestSite = { panelBaseUrl: panelBase }
+  const hooks = await ElysiaPlugin({}, {})
+  const auth = authOf()
+  const cases = [
+    { awarded: 4004206, spark: "8.008412", credit: 8.008412 },
+    { awarded: "4004206", spark: "8.008412", credit: 8.008412 },
+    { awarded: 750000, spark: "1.5", credit: 1.5 },
+    { awarded: "750000", spark: "1.5", credit: 1.5 },
+    { awarded: 1, spark: "0.000002", credit: 0.000002 },
+    { awarded: "1", spark: "0.000002", credit: 0.000002 },
+    { awarded: 0, spark: "0", credit: 0 },
+    { awarded: "0", spark: "0", credit: 0 },
+  ]
+  const expectClaim = (result, expected) => {
+    expect(result.outcome).toBe("claimed")
+    expect(typeof result.credit).toBe("number")
+    expect(Number.isFinite(result.credit)).toBe(true)
+    expect(result.credit).toBe(expected.credit)
+    expect(result.message).toBe(`Elysia 签到成功，获得 ${expected.spark} 火花`)
+    expect(result.message.match(/获得 ([0-9.]+) 火花$/)?.[1]).toBe(expected.spark)
+    expect(Number(result.message.match(/获得 ([0-9.]+) 火花$/)?.[1])).toBe(result.credit)
+  }
+  for (const expected of cases) {
+    const reply = () => claimReply({ quota_awarded: expected.awarded, checkin_date: "2026-12-27" })
+    await mockFetch(call => call.method === "POST" ? reply() : statusReply(), async calls => {
+      const result = await performElysiaCheckin({ site: requestSite, token: "test-panel-token", uid: "42" })
+      expectClaim(result, expected)
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+      expect(calls.filter(call => call.method === "POST")).toHaveLength(1)
+    })
+    await mockFetch(call => call.method === "POST" ? reply() : statusReply(), async calls => {
+      const result = await hooks.auth.checkin(async () => auth)
+      expectClaim(result, expected)
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
+      expect(calls.filter(call => call.method === "POST")).toHaveLength(1)
+    })
+  }
+})
+
+test("Elysia 奖励缺失或非法时不报告到账，只读复查且不重发领取", async () => {
+  const requestSite = { panelBaseUrl: panelBase }
+  const invalidAwards = [undefined, null, -1, 1.5, "abc", true, Number.MAX_SAFE_INTEGER + 1]
+  for (const award of invalidAwards) {
+    const data = award === undefined ? {} : { quota_awarded: award, checkin_date: "2026-12-27" }
+    await mockFetch(call => call.method === "POST" ? claimReply(data) : statusReply(), async calls => {
+      const result = await performElysiaCheckin({ site: requestSite, token: "test-panel-token", uid: "42" })
+      expect(result).toEqual({
+        outcome: "failed",
+        message: "Elysia 签到失败：领取结果格式异常；未重复发送领取请求",
+      })
+      expect(result.credit).toBeUndefined()
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+      expect(calls.filter(call => call.method === "POST")).toHaveLength(1)
+    })
+    let statusReads = 0
+    await mockFetch(call => {
+      if (call.method === "POST") return claimReply(data)
+      statusReads++
+      return statusReads === 1 ? statusReply() : statusReply(statusData({ stats: { checked_in_today: true, total_checkins: 4, total_quota: 1500000 } }))
+    }, async calls => {
+      const result = await performElysiaCheckin({ site: requestSite, token: "test-panel-token", uid: "42" })
+      expect(result).toMatchObject({ outcome: "done", message: "Elysia 今天已经签到" })
+      expect(result.credit).toBeUndefined()
+      expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+      expect(calls.filter(call => call.method === "POST")).toHaveLength(1)
+    })
+  }
+})
+
+test("Elysia 已签、重复签到与断网复查边界不受 credit 单位修复影响", async () => {
+  const requestSite = { panelBaseUrl: panelBase }
+  const hooks = await ElysiaPlugin({}, {})
+  const auth = authOf()
+  await mockFetch(() => statusReply(statusData({ stats: { checked_in_today: true, total_checkins: 5 } })), async calls => {
+    for (const result of [
+      await performElysiaCheckin({ site: requestSite, token: "test-panel-token", uid: "42" }),
+      await hooks.auth.checkin(async () => auth),
+    ]) {
+      expect(result).toMatchObject({ outcome: "done", streak: 5, message: "Elysia 今天已经签到" })
+      expect(result.credit).toBeUndefined()
+    }
+    expect(calls.map(call => call.method)).toEqual(["GET", "GET"])
+  })
+  await mockFetch(call => call.method === "POST"
+    ? Response.json({ success: false, message: "Already checked in today" })
+    : statusReply(), async calls => {
+    for (const result of [
+      await performElysiaCheckin({ site: requestSite, token: "test-panel-token", uid: "42" }),
+      await hooks.auth.checkin(async () => auth),
+    ]) {
+      expect(result).toMatchObject({ outcome: "done", streak: 2, message: "Elysia 今天已经签到" })
+      expect(result.credit).toBeUndefined()
+    }
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET", "POST"])
+    expect(calls.filter(call => call.method === "POST")).toHaveLength(2)
+  })
+  const reset = () => Object.assign(new Error("socket hang up"), { code: "ECONNRESET" })
+  let reads = 0
+  await mockFetch(call => {
+    if (call.method === "POST") throw reset()
+    reads++
+    return reads === 1 || reads === 3 ? statusReply() : statusReply(statusData({ stats: { checked_in_today: true, total_checkins: 3 } }))
+  }, async calls => {
+    for (const result of [
+      await performElysiaCheckin({ site: requestSite, token: "test-panel-token", uid: "42" }),
+      await hooks.auth.checkin(async () => auth),
+    ]) {
+      expect(result).toMatchObject({ outcome: "done", message: "Elysia 今天已经签到" })
+      expect(result.credit).toBeUndefined()
+    }
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET", "GET", "POST", "GET"])
+    expect(calls.filter(call => call.method === "POST")).toHaveLength(2)
+  })
+  await mockFetch(call => {
+    if (call.method === "POST") throw reset()
+    return statusReply()
+  }, async calls => {
+    const result = await performElysiaCheckin({ site: requestSite, token: "test-panel-token", uid: "42" })
+    expect(result.outcome).toBe("failed")
+    expect(result.message).toContain("领取连接中断")
+    expect(result.message).toContain("未重复发送领取请求")
+    expect(result.credit).toBeUndefined()
+    expect(calls.map(call => call.method)).toEqual(["GET", "POST", "GET"])
+    expect(calls.filter(call => call.method === "POST")).toHaveLength(1)
   })
 })
 
@@ -1117,7 +1245,7 @@ test("Elysia 响应体读取中断按连接错误处理，领取只复查不重�
     return claimReply()
   }, async calls => {
     const result = await performElysiaCheckin({ site: requestSite, token: "access-token", uid: "42" })
-    expect(result).toMatchObject({ outcome: "claimed", credit: 750000 })
+    expect(result).toMatchObject({ outcome: "claimed", credit: 1.5 })
     expect(calls.map(call => call.method)).toEqual(["GET", "GET", "POST"])
   })
   let postCount = 0
@@ -1684,7 +1812,7 @@ test("Elysia 插件签到只发送访问令牌与 uid，模型刷新只读取 /v
     return call.method === "POST" ? claimReply() : statusReply()
   }, async calls => {
     const result = await hooks.auth.checkin(async () => auth)
-    expect(result).toMatchObject({ outcome: "claimed", credit: 750000 })
+    expect(result).toMatchObject({ outcome: "claimed", credit: 1.5 })
     expect(calls.map(call => call.method)).toEqual(["GET", "POST"])
   })
   const modelAuth = {
