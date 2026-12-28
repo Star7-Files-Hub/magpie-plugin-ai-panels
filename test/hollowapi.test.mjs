@@ -214,6 +214,29 @@ test("HollowAPI 额度换算、设备 ID 与过期判断遵循公开页面约定
   expect(hollowApiExpired(null)).toBe(false)
 })
 
+test("HollowAPI 过期识别只匹配独立的 Unauthorized 单词，不误判包含该子串的错误信息", () => {
+  for (const message of [
+    "NotUnauthorized",
+    "UnauthorizedError",
+    "XUnauthorizedX",
+    "permission NotUnauthorized, keep going",
+    "UpstreamUnauthorizedError: request rejected",
+  ]) {
+    expect(hollowApiExpired({ status: 200, message })).toBe(false)
+  }
+  for (const message of [
+    "Unauthorized",
+    "unauthorized",
+    "request failed: Unauthorized",
+    "Upstream error: (Unauthorized)",
+    "Unauthorized.",
+  ]) {
+    expect(hollowApiExpired({ status: 200, message })).toBe(true)
+  }
+  expect(hollowApiExpired({ status: 200, message: "not logged in" })).toBe(true)
+  expect(hollowApiExpired({ status: 200, code: "AUTH_UNAUTHORIZED" })).toBe(true)
+})
+
 test("HollowAPI 面板请求严格校验地址、令牌与设备 ID，并发送 Bearer 与 X-Device-Id（不发 New-Api-User）", async () => {
   await mockFetch(() => { throw Error("must not fetch") }, async calls => {
     await expect(hollowApiRequest(panelBase, "/api/user/self", { token: "" })).rejects.toThrow("缺少 HollowAPI 访问令牌")

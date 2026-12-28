@@ -98,7 +98,7 @@ export function hollowApiExpired(result) {
   const message = String(result?.message ?? "")
   return result?.status === 401 ||
     /^(?:AUTH_UNAUTHORIZED|AUTH_SESSION_(?:INVALID|EXPIRED)|TOKEN_EXPIRED)$/i.test(code) ||
-    /Unauthorized|invalid access token|not logged in|\b(?:AUTH_UNAUTHORIZED|AUTH_SESSION_(?:INVALID|EXPIRED)|TOKEN_EXPIRED)\b|access token (?:expired|invalid)/i.test(message)
+    /\bUnauthorized\b|invalid access token|not logged in|\b(?:AUTH_UNAUTHORIZED|AUTH_SESSION_(?:INVALID|EXPIRED)|TOKEN_EXPIRED)\b|access token (?:expired|invalid)/i.test(message)
 }
 
 export const HOLLOWAPI_EXPIRED_MESSAGE = "HollowAPI 访问令牌已失效，请重新通过浏览器登录，或在网站重新获取访问令牌"
