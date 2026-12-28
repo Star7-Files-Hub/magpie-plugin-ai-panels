@@ -41,6 +41,7 @@ import { legacyAccountOptOut, restoreAccountCheckin, restoreCheckinAction, withA
 import { legacyCheckinOptions, readCheckinSchedule } from "./checkin-schedule.mjs"
 import { resolveNinekApiKey, ninekUsage, performNinekCheckin } from "./ninek.mjs"
 import { resolveElysiaApiKey, elysiaUsage, usageEndpoint as elysiaUsageEndpoint, performElysiaCheckin, readElysiaAccessToken, normalizeElysiaUid } from "./elysia.mjs"
+import { arcaboxCheckinWindow, performArcaboxCheckin, readArcaboxCheckinStatus } from "./arcabox.mjs"
 import { freeggUsage, freeggLimits, capFreeggModels, setFreeggProtocols } from "./freegg.mjs"
 import {
   applyRequestHeaders,
@@ -1119,8 +1120,16 @@ async function readPanelUsageWindows(input, auth, panelBase, ua, signal = AbortS
 
   // 网关用量请求最多 15 秒；面板读取和续期共享 3 秒，给宿主的 20 秒上限留余量。
   const read = (path, token) => panelRequest(panelBase, path, { token, ua, signal }).catch(() => null)
+  const readCheckin = token => {
+    if (!site.checkin) return Promise.resolve(null)
+    if (site.checkin === "arcabox") return readArcaboxCheckinStatus(panelBase, token, ua, signal).catch(() => null)
+    return checkinRequest(site.checkin, panelBase, "status", { token, ua, signal }).catch(() => null)
+  }
+  const checkinWindowOf = data => site.checkin === "arcabox"
+    ? arcaboxCheckinWindow(data)
+    : checkinWindow(site.checkin, data)
   let [checkin, profile] = await Promise.all([
-    site.checkin ? checkinRequest(site.checkin, panelBase, "status", { token, ua, signal }).catch(() => null) : null,
+    readCheckin(token),
     read(site.id === "xingchi" ? "/user/profile" : "/auth/me", token),
   ])
   if (profile?.status === 401 && !signal.aborted) {
@@ -1129,9 +1138,7 @@ async function readPanelUsageWindows(input, auth, panelBase, ua, signal = AbortS
       await persistPanelSession(input, auth, renewed, site.id)
       auth = renewedPanelAuth(auth, renewed)
       const [nextCheckin, nextProfile] = await Promise.all([
-        checkin?.ok ? checkin : site.checkin
-          ? checkinRequest(site.checkin, panelBase, "status", { token: renewed.accessToken, ua, signal }).catch(() => null)
-          : null,
+        checkin?.ok ? checkin : readCheckin(renewed.accessToken),
         read(site.id === "xingchi" ? "/user/profile" : "/auth/me", renewed.accessToken),
       ])
       checkin = nextCheckin
@@ -1141,7 +1148,7 @@ async function readPanelUsageWindows(input, auth, panelBase, ua, signal = AbortS
 
   const windows = []
   if (checkin?.ok && site.id !== "xingchi") {
-    const window = checkinWindow(site.checkin, checkin.data)
+    const window = checkinWindowOf(checkin.data)
     if (window) windows.push(window)
   } else if (checkin?.ok) {
     const status = checkin.data ?? {}
@@ -1712,6 +1719,17 @@ async function createSitePlugin(input, options, preset) {
       }
       if (isElysia) {
         return performElysiaCheckin({ site, token, uid: uidOf(auth), ua })
+      }
+      if (site.checkin === "arcabox") {
+        return performArcaboxCheckin({
+          site, token, ua,
+          refresh: async signal => {
+            const renewed = await refreshPanelSession(panelBase, refreshTokenOf(auth), ua, signal)
+            if (!renewed) return ""
+            await persistPanelSession(input, auth, renewed, PROVIDER)
+            return renewed.accessToken
+          },
+        })
       }
       let activeToken = token
       const result = await performCheckin({
@@ -2612,3 +2630,4 @@ export const NineKPlugin = (input, options) => createSitePlugin(input, options, 
 export const FreeGGPlugin = (input, options) => createSitePlugin(input, options, "freegg")
 export const NbapiPlugin = (input, options) => createSitePlugin(input, options, "nbapi")
 export const ElysiaPlugin = (input, options) => createSitePlugin(input, options, "elysia")
+export const ArcaboxPlugin = (input, options) => createSitePlugin(input, options, "arcabox")

@@ -398,7 +398,8 @@
     ninek: "https://ninek.eu.cc/api/v1",
     freegg: "https://freegg.app/v1",
     nbapi: "https://nbapi.moyuhut.top/v1",
-    elysia: "https://elysia.h-e.top/v1"
+    elysia: "https://elysia.h-e.top/v1",
+    arcabox: "https://arcabox.org/v1"
   });
 
   // ui/target-choices.mjs
