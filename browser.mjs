@@ -210,6 +210,9 @@ const SESSION_STORAGE = Object.freeze({
   sub2api: Object.freeze({ access: "auth_token", refresh: "refresh_token", user: "auth_user", expiresAt: "token_expires_at" }),
   ninek: Object.freeze({ access: "imageCreater_token", user: "imageCreater_user" }),
   elysia: Object.freeze({ access: "uid" }),
+  // HollowAPI keeps its access token in page memory only; the session cookie
+  // is exchanged for a fresh access token through its page refresh endpoint.
+  hollowapi: Object.freeze({}),
 })
 
 function sessionStorageKeys(sessionKind) {
@@ -263,6 +266,141 @@ export function cdpStorageSession(webSocketUrl, targetOrigin, timeout = 3000, We
       expiresAt: keys.expiresAt ? storage.get(keys.expiresAt) : null,
     }
   }, timeout, WebSocketImpl)
+}
+
+// HollowAPI does not persist its access token in localStorage. The website
+// bootstraps from the new_api_has_session cookie and refreshes it in page memory,
+// so run that refresh inside the already logged-in page and read its JSON.
+export function hollowApiSessionExpression(targetOrigin) {
+  const origin = JSON.stringify(String(targetOrigin ?? ""))
+  return `(async () => {
+    if (${origin} && location.origin !== ${origin}) return null;
+    function cookie(name) {
+      try {
+        for (const part of String(document.cookie || "").split(";")) {
+          const item = part.trim();
+          if (item.startsWith(name + "=")) return decodeURIComponent(item.slice(name.length + 1));
+        }
+      } catch {}
+      return "";
+    }
+    if (!cookie("new_api_has_session")) return null;
+    let deviceId = "";
+    try { deviceId = String(window.localStorage.getItem("hollow_device_id") || "").trim(); } catch {}
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(deviceId)) deviceId = cookie("hollow_did").trim();
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(deviceId)) deviceId = "";
+    const headers = { accept: "application/json", "Cache-Control": "no-cache, no-store" };
+    if (deviceId) headers["X-Device-Id"] = deviceId;
+    try {
+      const init = { method: "POST", credentials: "include", redirect: "error", headers };
+      if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") init.signal = AbortSignal.timeout(12000);
+      const response = await fetch("/api/user/auth/refresh", init);
+      let body = null;
+      try { body = await response.json(); } catch {}
+      const data = body && body.success === true && body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data : null;
+      if (!response.ok) {
+        return {
+          hollowApiStatus: response.status,
+          hollowApiCode: body && typeof body.code === "string" ? body.code : "",
+          hollowApiError: body && typeof body.message === "string" && body.message.trim() ? body.message.trim() : "HTTP " + response.status,
+        };
+      }
+      if (body && typeof body === "object" && !Array.isArray(body) && body.success === false) {
+        return {
+          hollowApiStatus: response.status,
+          hollowApiCode: typeof body.code === "string" ? body.code : "",
+          hollowApiError: typeof body.message === "string" && body.message.trim() ? body.message.trim() : "refresh response format invalid",
+        };
+      }
+      if (!data) return { hollowApiStatus: response.status, hollowApiCode: "", hollowApiError: "refresh response format invalid" };
+      const user = data.user && typeof data.user === "object" && !Array.isArray(data.user) ? data.user : null;
+      const session = data.session && typeof data.session === "object" && !Array.isArray(data.session) ? data.session : null;
+      const token = typeof data.access_token === "string" ? data.access_token.trim() : "";
+      const expiresAt = typeof data.access_expires_at === "number" && Number.isFinite(data.access_expires_at) && data.access_expires_at > 0 ? data.access_expires_at * 1000 : 0;
+      const userId = user && Number.isSafeInteger(user.id) && user.id > 0 ? user.id : 0;
+      const username = user && typeof user.username === "string" ? user.username.trim() : "";
+      const sid = session && typeof session.sid === "string" ? session.sid.trim() : "";
+      if (!token || typeof data.token_type !== "string" || !data.token_type.trim() || !expiresAt || !userId || !username || !user || typeof user.role !== "number" || !Number.isFinite(user.role) || !sid) {
+        return { hollowApiStatus: response.status, hollowApiCode: "", hollowApiError: "refresh response format invalid" };
+      }
+      return {
+        access: token, refresh: "", expiresAt,
+        email: typeof user.email === "string" && user.email.trim() ? user.email.trim() : "",
+        uid: String(userId), userId: String(userId), username,
+        deviceId,
+      };
+    } catch (error) {
+      return { hollowApiStatus: 0, hollowApiCode: "", hollowApiError: String(error && error.message || error) };
+    }
+  })()`
+}
+
+export async function waitForHollowApiBrowserSession(
+  evaluate,
+  timeoutMs,
+  { isActive = () => true, pollMs = 750, fatalGraceMs = 4000 } = {},
+) {
+  const deadline = Date.now() + timeoutMs
+  let lastFatalText = ""
+  let fatalSince = 0
+  const resetFatal = () => {
+    lastFatalText = ""
+    fatalSince = 0
+  }
+  const trackFatal = text => {
+    const now = Date.now()
+    if (text !== lastFatalText) {
+      lastFatalText = text
+      fatalSince = now
+      return false
+    }
+    return now - fatalSince >= fatalGraceMs
+  }
+  while (Date.now() < deadline && isActive()) {
+    let fatalDue = ""
+    try {
+      const value = await evaluate()
+      if (value && typeof value === "object") {
+        const access = typeof value.access === "string" ? value.access.trim() : ""
+        const uid = typeof value.uid === "string" && /^[1-9]\d{0,15}$/.test(value.uid.trim()) ? value.uid.trim() : ""
+        const expiresAt = Number(value.expiresAt)
+        if (access && uid && Number.isFinite(expiresAt) && expiresAt > 0) {
+          const username = typeof value.username === "string" ? value.username.trim() : ""
+          const deviceId = typeof value.deviceId === "string" ? value.deviceId.trim() : ""
+          return {
+            accessToken: access,
+            refreshToken: "",
+            email: typeof value.email === "string" && value.email.trim() ? value.email.trim() : undefined,
+            expiresAt,
+            uid,
+            userId: uid,
+            ...(username ? { username } : {}),
+            ...(/^[A-Za-z0-9_-]{8,128}$/.test(deviceId) ? { deviceId } : {}),
+          }
+        }
+        const errorText = typeof value.hollowApiError === "string" ? value.hollowApiError.trim() : ""
+        if (errorText) {
+          const status = Number(value.hollowApiStatus)
+          const code = typeof value.hollowApiCode === "string" ? value.hollowApiCode : ""
+          const transient = !Number.isFinite(status) || status === 0 || status === 401 || status === 409 || (status >= 500 && status <= 599) ||
+            /AUTH_REFRESH_RACE|AUTH_SESSION_MISMATCH|Failed to fetch|NetworkError|Load failed|HTTP 5\d\d/i.test(`${code} ${errorText}`)
+          if (!transient && trackFatal(errorText)) fatalDue = errorText
+          else if (transient) resetFatal()
+        } else resetFatal()
+      } else resetFatal()
+    } catch (error) {
+      if (error?.fatal) {
+        const text = String(error.message ?? error)
+        if (trackFatal(text)) fatalDue = text
+      } else resetFatal()
+      // Transient CDP/navigation failures are retried until the login deadline.
+    }
+    if (fatalDue) throw new Error(`读取 HollowAPI 会话失败：${fatalDue}`)
+    await new Promise((resolve) => setTimeout(resolve, pollMs))
+  }
+  if (!isActive()) return null
+  if (lastFatalText) throw new Error(`读取 HollowAPI 会话失败：${lastFatalText}`)
+  return null
 }
 
 export function waitForExit(child, timeoutMs) {
@@ -400,15 +538,31 @@ export async function openBrowserSession(
       return await cdpEvaluate(target.webSocketDebuggerUrl, expression, cdpTimeout(options, 3000), globalThis.WebSocket, options)
     },
     async session(timeoutMs) {
-      const found = await waitForBrowserSession(
-        async () => {
-          const target = await cdpTarget(port, targetPrefix)
-          if (!target?.webSocketDebuggerUrl) return null
-          return cdpStorageSession(target.webSocketDebuggerUrl, new URL(url).origin, 3000, globalThis.WebSocket, sessionKind)
-        },
-        timeoutMs,
-        { isActive: () => !closed && !exited, sessionKind },
-      )
+      const found = sessionKind === "hollowapi"
+        ? await waitForHollowApiBrowserSession(
+          async () => {
+            const target = await cdpTarget(port, targetPrefix)
+            if (!target?.webSocketDebuggerUrl) return null
+            return cdpEvaluate(
+              target.webSocketDebuggerUrl,
+              hollowApiSessionExpression(new URL(url).origin),
+              15000,
+              globalThis.WebSocket,
+              { awaitPromise: true, timeout: 15000 },
+            )
+          },
+          timeoutMs,
+          { isActive: () => !closed && !exited, pollMs: 750 },
+        )
+        : await waitForBrowserSession(
+          async () => {
+            const target = await cdpTarget(port, targetPrefix)
+            if (!target?.webSocketDebuggerUrl) return null
+            return cdpStorageSession(target.webSocketDebuggerUrl, new URL(url).origin, 3000, globalThis.WebSocket, sessionKind)
+          },
+          timeoutMs,
+          { isActive: () => !closed && !exited, sessionKind },
+        )
       if (spawnError) throw new Error(`Chrome failed to start: ${spawnError}`)
       return found
     },

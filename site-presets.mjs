@@ -76,6 +76,14 @@ export const SITE_PRESETS = Object.freeze({
     loginUrl: "https://elysia.h-e.top/sign-up?aff=qNIM",
     panelKind: "elysia", checkin: "elysia", lottery: false, gatewayCompatibility: false,
   }),
+  hollowapi: Object.freeze({
+    id: "hollowapi", name: "HollowAPI", label: "HollowAPI",
+    icon: SITE_ICONS.hollowapi,
+    baseUrl: SITE_URLS.hollowapi,
+    panelBaseUrl: "https://hollowapi.cv",
+    loginUrl: "https://hollowapi.cv/sign-up?aff=132m",
+    panelKind: "hollowapi", checkin: "hollowapi", lottery: false, gatewayCompatibility: false,
+  }),
 })
 
 // Accept retired entries from saved configurations without registering them.

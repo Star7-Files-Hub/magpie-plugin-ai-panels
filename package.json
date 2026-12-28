@@ -1,7 +1,7 @@
 {
   "name": "magpie-plugin-ai-panels",
-  "version": "0.6.17",
-  "description": "Magpie 多站点 AI 面板，支持 NBAPI、FreeGG、Elysia（LinuxDo 登录）、八站原生签到和按模型、API 路径或密钥设置请求头",
+  "version": "0.6.18",
+  "description": "Magpie 多站点 AI 面板，支持 NBAPI、FreeGG、Elysia（LinuxDo 登录）、HollowAPI 和九站原生签到，以及按模型、API 路径或密钥设置请求头",
   "type": "module",
   "main": "./index.mjs",
   "scripts": {
@@ -27,6 +27,7 @@
     "checkin-schedule.mjs",
     "ninek.mjs",
     "elysia.mjs",
+    "hollowapi.mjs",
     "openminds.mjs",
     "omniai.mjs",
     "scripts/codex-handoff.mjs",
@@ -53,6 +54,7 @@
     "freegg",
     "nbapi",
     "elysia",
+    "hollowapi",
     "multi-site",
     "provider",
     "checkin",
@@ -71,8 +73,8 @@
     "icon": "https://raw.githubusercontent.com/Star7-Files-Hub/magpie-plugin-ai-panels/main/icon.svg",
     "name": "多站点 AI 面板",
     "summary": {
-      "en": "Nine providers. Choose a model ID or API path from a list, or set headers by API key. Eight providers support Magpie’s daily check-ins. FreeGG uses API keys only and reports context windows up to 180k tokens; NBAPI supports panel sessions and API keys; Elysia signs in with a LinuxDo account and supports panel sessions and API keys.",
-      "zh": "星驰、OpenMinds、OmniAI、轻享、雍和、NineK、NBAPI 与 Elysia 支持 Magpie 原生签到。Elysia 使用 LinuxDo 账号登录，支持面板会话与 API 密钥。FreeGG 仅支持 API 密钥登录，FreeGG 上下文窗口最多 180k。九站均可下拉选择模型 ID 或 API 路径设置请求头，也可按密钥设置。"
+      "en": "Ten providers. Choose a model ID or API path from a list, or set headers by API key. Nine providers support Magpie’s daily check-ins. FreeGG uses API keys only and reports context windows up to 180k tokens; NBAPI supports panel sessions and API keys; Elysia signs in with a LinuxDo account and supports panel sessions and API keys; HollowAPI signs in with a HollowAPI account and supports daily rewards and API keys.",
+      "zh": "星驰、OpenMinds、OmniAI、轻享、雍和、NineK、NBAPI、Elysia 与 HollowAPI 支持 Magpie 原生签到。Elysia 使用 LinuxDo 账号登录，HollowAPI 使用 HollowAPI 账号登录，两者均支持面板会话与 API 密钥。FreeGG 仅支持 API 密钥登录，FreeGG 上下文窗口最多 180k。十站均可下拉选择模型 ID 或 API 路径设置请求头，也可按密钥设置。"
     },
     "maxConcurrency": 4,
     "permissions": ["usage:day"],
@@ -97,7 +99,8 @@
         "ninek",
         "freegg",
         "nbapi",
-        "elysia"
+        "elysia",
+        "hollowapi"
       ],
       "sites": {},
       "historyPacking": true,
