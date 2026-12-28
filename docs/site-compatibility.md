@@ -1,7 +1,7 @@
 # 多站点 AI 面板：站点接口核对
 
 本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.18。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
-下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG、NBAPI、Elysia（2026-12-27 核对）与 HollowAPI（2026-12-28 核对）的适配范围。核对时未使用账号凭据，也未执行登录、注册、签到、邀请奖励领取或模型调用。所有预设的自定义地址（`baseUrl`、`panelBaseUrl`、`loginUrl`）、NineK、Elysia 与 HollowAPI 站点地址和签到面板地址仅接受 HTTPS URL，明文 `http://`（包括回环地址）、内嵌账号密码以及不允许的查询参数或片段会被拒绝并返回中文错误。
+下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG、NBAPI、Elysia（2026-12-27 核对）、HollowAPI（2026-12-28 核对）与 Arcabox（2026-12-28 核对）的适配范围。核对时未使用账号凭据，也未执行登录、注册、签到、邀请奖励领取或模型调用。所有预设的自定义地址（`baseUrl`、`panelBaseUrl`、`loginUrl`）、NineK、Elysia、HollowAPI 与 Arcabox 站点地址和签到面板地址仅接受 HTTPS URL，明文 `http://`（包括回环地址）、内嵌账号密码以及不允许的查询参数或片段会被拒绝并返回中文错误。
 
 ## OmniAI
 
@@ -38,7 +38,7 @@
 
 原插件 `0.5.0` 在[刷新用量时调用 `tickLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/5a641535c4ae2f55090ccee2184570772a8e3d9d/index.mjs#L1679)。`0.5.1` 在签到成功或确认当天已签后还会调用 [`drainLottery`](https://github.com/2228293026/magpie-plugin-xingchi/blob/b0176fe3914d9df8797c4bcb3739a3379fcfb14b/index.mjs#L1864) 处理积累的抽奖票和盲盒。
 
-多站版在[签到成功或确认已签后调用 `drainLottery`](../index.mjs#L1770)，优先开盲盒，再抽转盘，最多执行 20 次。插件还会在[刷新用量时调用 `tickLottery`](../index.mjs#L2173)，按新消费或已知待办单步抽奖或开盒。可通过 `sites.xingchi.lottery: false` 关闭这两种自动操作。其他预设不触发星驰抽奖。
+多站版在[签到成功或确认已签后调用 `drainLottery`](../index.mjs#L1788)，优先开盲盒，再抽转盘，最多执行 20 次。插件还会在[刷新用量时调用 `tickLottery`](../index.mjs#L2191)，按新消费或已知待办单步抽奖或开盒。可通过 `sites.xingchi.lottery: false` 关闭这两种自动操作。其他预设不触发星驰抽奖。
 0.6.12 在保留上述抽奖与开盒逻辑的基础上，对照星驰上游 `0.5.4` 的客户端身份和 GPT-6.3 Astra 参数更新了请求改写：GPT/Codex 模型使用至少 `codex_cli_rs/0.178.0` 的 UA，`gpt-6.3-astra` 支持 `persistent` 思考档位与 `priority` 服务档位；响应头前的可重放连接失败在 0.6.12 曾最多自动重试一次，后续增量修复已取消星驰 Responses POST 的连接级自动重发：fetch、流式预读或 JSON 正文读取阶段连接中断时返回明确的中文错误并保留底层错误 code/cause，避免重复生成或重复计费，调用方主动中止仍按原中止错误返回。模型历史归档默认按 15 条模型输出对齐，配置项 `repackQuantum` 可设为 1–60。项目继续采用 [MIT License](../LICENSE)，保留原有版权声明。
 
 ## 轻享 AI（gogo.aiqingxiang.xyz）
@@ -109,9 +109,39 @@
 - `GET /api/usage/token/` 使用网关同源地址。插件按每 500,000 额度单位折合 1 USD 显示密钥用量。若接口返回 `user_quota.total_available`，优先显示账户余额。用量查询失败时直接返回错误，不尝试网页接口。
 - [离线测试](../test/freegg.test.mjs)使用模拟响应，覆盖凭据和请求头的站点隔离、模型与协议选择、窗口上限以及用量换算。尚未用真实密钥验证该站的模型调用和余额。
 
+## Arcabox（arcabox.org）
+
+2026-12-28（北京时间）只读核对 `https://arcabox.org/` 的公开页面、前端脚本和无需登录的 GET 请求，未使用账号凭据、Cookie、API key，未执行登录、注册、领取 POST 或模型调用。`GET /api/v1/settings/public` 显示该站为 Sub2API 面板（`version: "0.2.30"`）：`site_name: "方舟Ai"`、`site_subtitle: "梦想出发的地方"`、`server_timezone: "Asia/Shanghai"`、`api_base_url: "https://arcabox.org"`；`registration_enabled: true`、`email_verify_enabled: true`、`affiliate_enabled: true`、`subscription_enabled: true`、`purchase_subscription_enabled: true`、`payment_enabled: false`；仅 `github_oauth_enabled: true`（其他 OAuth 开关均为 false），`turnstile_enabled`、`tencent_captcha_enabled`、`aliyun_captcha_enabled` 均为 false。面板 API 前缀为 `/api/v1`，模型网关按 Sub2API 约定使用 `https://arcabox.org/v1`（未登录 `/v1/models` 等返回 401 `API_KEY_REQUIRED`，而非 404）。
+
+### 实测确认
+
+- 公开 Logo `GET /logo.svg` 为 1403 字节 SVG（`<title>皮卡丘图标</title>`，`viewBox="0 0 240 240"`），已随包保存为 `icons/arcabox.svg`。
+- `GET /health` 返回 HTTP 200 `{"status":"ok"}`。
+- 未登录 `GET /v1/models`、`/v1/usage`、`/v1/responses` 均返回 HTTP 401、`API_KEY_REQUIRED`。
+- 未登录面板 GET `/api/v1/user/checkin`、`/api/v1/auth/me`、`/api/v1/user/profile`、`/api/v1/user/points`、`/api/v1/usage`、`/api/v1/keys`、`/api/v1/groups/available`、`/api/v1/user/feature-toggles` 均返回 HTTP 401、`UNAUTHORIZED`，说明这些路径存在且鉴权在服务端。
+- 不存在的 `/api/v1/nonexistent` 返回 HTTP 404；未登录 `GET /api/v1/user/points/checkin` 返回 HTTP 404（未发送 POST，不能据此判断该积分接口是否可用）。
+
+以上只读请求未获得任何授权后的响应正文；真实账号的签到状态、领取结果和面板资料样例均未在线验证。
+
+### 从前端源码推断
+
+- 公开前端 chunk（`index-VClauQDI.js`、`checkin-RaNcGU4W.js`、`CheckinView-Op_dLKdl.js`、`user-sGK0BdKc.js`、`usage-DxRFo6V8.js`、`points-Dh2LpeZN.js`）显示：会话保存在 `localStorage.auth_token` / `refresh_token`，面板请求使用 `Authorization: Bearer <access_token>` 与 `X-User-UI-Request: 1`；账号、密钥、分组和续期沿用 Sub2API 的 `/auth/me`、`/keys`、`/groups/available`、`/auth/refresh` 流程。
+- 签到状态接口为 `GET /api/v1/user/checkin`，领取为 `POST /api/v1/user/checkin`，正常提交 `{}`；前端读取 `enabled`、`eligible`、`checked_in`、`date`（`YYYY-MM-DD`）、`registered_date`、`entries: [{date, amount}]`、`monthly_count`、`cards`、`card_ledger`、`invited`、`legacy_access`、`recharge_required`、`qualifying_recharge`、`invitation_enabled`。前端以服务端返回的 `eligible` 为准，邀请/充值字段用于解释不可领取原因。
+- 前端签到路由另有 `/user/feature-toggles` 的 `balance_checkin_enabled` 开关保护；积分签到 `/user/points/checkin` 是独立接口，不纳入插件签到。
+- 上述字段和响应形状来自公开压缩前端脚本，未用真实账号验证；插件离线测试只使用模拟响应。
+
+### 插件实现与边界
+
+- 0.6.18 新增 `arcabox` 预设，供应商 ID `arcabox`，名称/显示名“方舟Ai”，网关 `https://arcabox.org/v1`，面板 `https://arcabox.org`，签到适配器 `checkin: "arcabox"`，`lottery: false`、`gatewayCompatibility: false`。
+- 账号登录链接固定为 `https://arcabox.org/register?aff=9JFMYW6PEDWA`；允许通过 `sites.arcabox.loginUrl` 覆盖为其他 HTTPS 地址（允许查询参数，不允许片段）。浏览器登录使用默认 Sub2API CDP 流程打开该链接，等待返回站点后的 `auth_token`，并自动复用或创建可用的分组模型 key。另提供「方舟Ai API key」和「方舟Ai 网页令牌（可自动签到）」两种方式，网页令牌接受 `access_token`、可选 `refresh_token`、已有 API key、请求头与模型/API 路径规则。
+- 只有签到接口 `GET/POST /api/v1/user/checkin` 经由 `arcaboxRequest` 发送：严格校验 HTTPS、站点同源和接口路径，遇 401 或会话过期标记时最多续期并重试一次。账号、密钥、分组、用量回退和续期等其他面板请求沿用通用 Sub2API 流程（`panelRequest`，携带 Bearer 与 `X-User-UI-Request: 1`）。续期使用 `/api/v1/auth/refresh` 并保存新的 `panelToken` / `refreshToken`，`refreshLead` 为 5 分钟。网页令牌登录会通过 `GET /api/v1/auth/me` 校验会话；浏览器登录直接读取返回站点后的页面会话，再同步可用分组与密钥。面板会话续期失败提示重新通过浏览器或网页令牌登录。
+- 签到先 `GET /api/v1/user/checkin` 读取状态，严格校验布尔/日期/金额字段。仅在 `enabled: true`、`eligible: true` 且 `checked_in: false` 时提交一次 `POST {}`，不调用积分签到。领取后只有响应确认 `checked_in: true` 才报告完成，到账额度仅采纳当日 `entries` 的新增正差额；缺少明确差额时不猜测额度。领取结果格式异常、业务失败或连接中断时只再读一次状态确认，不重复 POST；GET 连接级错误最多补试一次，超时或主动中止不重试。状态窗口以北京时间次日 00:00 作为卡片估算并标记为参考（`aside: true`），不向 Magpie 传递 `until`。
+- 用量优先 `GET /v1/usage`；失败且有面板会话时回退 `GET /api/v1/auth/me`，读取 `balance`、`dedicated_balance`（显示“专属额度”）并附带签到状态。模型列表使用 `GET /v1/models`；只使用 API key 时没有面板会话，不显示签到和面板余额。
+- 离线测试 `test/arcabox.test.mjs` 覆盖预设和精确注册链接、三种登录、面板请求与严格校验、签到状态解析、领取/已签/未开放/不满足条件、401 续期一次、领取结果不明确时的只读复查、连接中断与超时、AbortSignal、浏览器回调、网页令牌与密钥选取、用量回退及模型列表。未使用真实账号登录、签到或模型调用，真实授权响应仍待用户在站点验证。
+
 ## 结论和边界
 
-OpenMinds、OmniAI、轻享 AI 与雍和 AI 的公开前端属于 Sub2API 面板体系，但每日领取使用
+OpenMinds、OmniAI、轻享 AI、雍和 AI 与 Arcabox 的公开前端属于 Sub2API 面板体系，但每日领取使用
 各站不同的独立路由与字段；预设同时绑定地址和签到适配器。NineK 使用独立面板，
 网站 JWT、模型 API key 和签到路由均单独适配。FreeGG 仅使用 New API 的密钥接口；Elysia 使用
 New API 面板，但以访问令牌加 `New-Api-User` 鉴权，签到与用量字段单独适配。HollowAPI 使用 New API
@@ -133,24 +163,24 @@ New API 面板，但以访问令牌加 `New-Api-User` 鉴权，签到与用量�
 受保护页面的回退、跨源拒绝、拒绝时诊断、恢复与取消；本次未用真实账号验证 Chrome 对该站的实际
 CDP 行为。
 
-十个 `auth.icon` 以资源文件随包携带，运行时不请求第三方图床。星驰使用
+十一个 `auth.icon` 以资源文件随包携带，运行时不请求第三方图床。星驰使用
 `https://xingchiapi.com/logo.svg`；OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，替换此前与星驰
 内容相同的 `https://sub.omniai.cc/logo.svg`。OpenMinds 的 PNG、轻享的 SVG、雍和的
 PNG 从相应首页公开配置中的内嵌 Logo 提取；
-NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 和 NBAPI 使用各自站点的 PNG 图标；Elysia 使用公开的 `https://elysia.h-e.top/logo.png`；HollowAPI 使用公开的 `https://hollowapi.cv/logo.png`（128×128 PNG），已随包保存为 `icons/hollowapi.png.base64`。
+NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 和 NBAPI 使用各自站点的 PNG 图标；Elysia 使用公开的 `https://elysia.h-e.top/logo.png`；HollowAPI 使用公开的 `https://hollowapi.cv/logo.png`（128×128 PNG），已随包保存为 `icons/hollowapi.png.base64`；Arcabox 使用公开的 `https://arcabox.org/logo.svg`。
 各站图标分别绑定到供应商自身的 `auth.icon`，仅用于识别相应站点，权利归各自权利人所有。
 
-现有离线测试涵盖十站网关路由、九站签到、账号隔离、Sub2API 令牌续期、NineK、Elysia 与 HollowAPI 的网站会话和模型 key 分离、金额与连续天数、重复签到、错误响应、
+现有离线测试涵盖十一站网关路由、十站签到、账号隔离、Sub2API 令牌续期、NineK、Elysia 与 HollowAPI 的网站会话和模型 key 分离、Arcabox 独立签到与用量回退、金额与连续天数、重复签到、错误响应、
 API key 请求头、模型来源、分组和缓存隔离，以及 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 分页边界/复查/中止、HollowAPI 会话刷新/设备 ID/精确登录链接和 CDP 超时。真实账号的完整登录、领取和模型调用仍需
 用户在相应供应商登录后验证，公开接口核对不能证明账号相关操作一定成功。
 
 ## Magpie 原生签到
 
-除 FreeGG 外，其余九个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
+除 FreeGG 外，其余十个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
 
 | Magpie 原生入口 | 作用 |
 | --- | --- |
-| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。九站默认关闭，各站独立。 |
+| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。十站默认关闭，各站独立。 |
 | 「高级 → 路由 → 签到」中的账号开关 | Magpie 只列出勾选「使用」的账号。原版 `v0.1.6343` 在同站有至少两个这样的账号时显示「关闭 / 开启」。通过 `settings/checkin-account` 保存到 `checkinOff`，按供应商和登录账号标识区分。关闭总开关仍保留账号选择。[兼容补丁](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels/blob/main/compat/README.md) 补齐单账号开关，并修复同名卡片的设置定位。 |
 | 「用量」页该站的「立即签到」 | 通过 `usage/plugin-checkin` 处理该站待签账号，跳过排除的账号。 |
 | 供应商编辑页账号行或「高级 → 路由 → 签到」中的单账号签到 | 通过 `usage/checkin-account` 指定一个账号。即使该账号被排除在自动签到之外，也可在编辑页中单独手动签到。操作不改变每日开关。 |
@@ -175,16 +205,16 @@ API key 请求头、模型来源、分组和缓存隔离，以及 HTTPS 地址�
 
 ### 原生签到的离线验证记录
 
-0.6.10 的 22 个文件中，463 项测试全部通过，覆盖星驰签到后清票/开盲盒（上限 20 次、失败签到不触发、续期令牌复用、非星驰站点隔离）与用量驱动抽奖。0.6.12 的 25 个测试文件共 489 项离线测试全部通过；该版本继续使用 Magpie 原生调度，并把历史归档边界默认设为 15 条模型输出，可通过插件选项 `repackQuantum` 调整为 1–60 的整数。归档会保留完整原文、附件和当前请求，只有达到已知模型上限时才重打包。0.6.17 新增 Elysia 签到，27 个测试文件共 556 项离线测试全部通过；并补充 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 密钥对象响应兼容、分页边界与复查提示等离线回归。0.6.18 新增 HollowAPI 签到，28 个测试文件共 578 项离线测试全部通过；新增 `test/hollowapi.test.mjs` 的 21 项测试覆盖预设注册与精确登录链接、浏览器刷新表达式与会话等待、设备 ID、密钥选取、签到领取/复查/中断、Telegram 与 Turnstile 提示、用量换算、网关规则隔离、站点绑定变化和中止；以上验证不涉及实际网关、真实账号或定时器到点执行。
+0.6.10 的 22 个文件中，463 项测试全部通过，覆盖星驰签到后清票/开盲盒（上限 20 次、失败签到不触发、续期令牌复用、非星驰站点隔离）与用量驱动抽奖。0.6.12 的 25 个测试文件共 489 项离线测试全部通过；该版本继续使用 Magpie 原生调度，并把历史归档边界默认设为 15 条模型输出，可通过插件选项 `repackQuantum` 调整为 1–60 的整数。归档会保留完整原文、附件和当前请求，只有达到已知模型上限时才重打包。0.6.17 新增 Elysia 签到，27 个测试文件共 556 项离线测试全部通过；并补充 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 密钥对象响应兼容、分页边界与复查提示等离线回归。0.6.18 新增 HollowAPI 与 Arcabox（方舟Ai）签到，29 个测试文件共 599 项离线测试全部通过；新增 `test/hollowapi.test.mjs` 与 `test/arcabox.test.mjs`，覆盖预设注册与精确登录/注册链接、浏览器刷新表达式与会话等待、设备 ID、密钥选取、签到领取/复查/中断、Telegram 与 Turnstile 提示、用量换算与回退、网关规则隔离、站点绑定变化、AbortSignal 和中止；以上验证不涉及实际网关、真实账号或定时器到点执行。
 
 ## 按 API 密钥、模型或 API 路径设置请求头
 
-十个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
+十一个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
 
 0.6.11 的内嵌面板和本地编辑器均可下拉选择「模型 ID」和「API 路径」。选择「自定义…」可补充列表外的匹配值；0.6.12 同步加入 `gpt-6.3-astra` 的 `persistent` 思考档位和 `priority` 服务档位。
 
 - 模型候选来自已配置的规则和内置模型。内嵌面板还会通过 Magpie 的 `usage:day` 读取本站近 30 天使用过的模型并优先展示。用量读取不可用时保留其他候选。下拉列表不代表密钥的实时模型权限。
-- 路径候选包括启用站点的通用路径、限定单站的完整 URL 和已配置路径。NineK 的模型前缀为 `/api/v1`，FreeGG、Elysia 和 HollowAPI 的用量路径为 `/api/usage/token/`。
+路径候选包括启用站点的通用路径、限定单站的完整 URL 和已配置路径。NineK 的模型前缀为 `/api/v1`，FreeGG、Elysia 和 HollowAPI 的用量路径为 `/api/usage/token/`，Arcabox 与其他 Sub2API 预设使用 `/v1/usage`。
 
 供应商编辑页内嵌的「请求头」面板支持按 API 密钥、模型 ID 或 API 路径匹配。单条规则直接点「保存」；多条规则可先「暂存并继续添加」，最后统一保存。此面板与下述本地编辑器都修改插件请求头配置，不要求重新登录已有账号。
 

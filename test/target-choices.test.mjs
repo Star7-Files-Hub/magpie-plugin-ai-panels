@@ -46,7 +46,7 @@ test("absent usage support or rejected access leaves the local catalog available
 
 test("API choices use enabled site prefixes and give the current provider priority", () => {
   const { apis } = targetChoices({
-    presets: ["xingchi", "openminds", "ninek", "freegg", "elysia", "hollowapi"],
+    presets: ["xingchi", "openminds", "ninek", "freegg", "elysia", "hollowapi", "arcabox"],
     baseUrl: "https://legacy.invalid/gateway/v1/",
     sites: { openminds: { enabled: false }, ninek: { baseUrl: "https://custom.invalid/alt/v1/" } },
   }, "ninek")
@@ -57,6 +57,7 @@ test("API choices use enabled site prefixes and give the current provider priori
   assert.ok(paths.includes("https://freegg.app/api/usage/token/"))
   assert.ok(paths.includes("https://elysia.h-e.top/api/usage/token/"))
   assert.ok(paths.includes("https://hollowapi.cv/api/usage/token/"))
+  assert.ok(paths.includes("https://arcabox.org/v1/usage"))
   assert.ok(paths.includes("/api/usage/token/"))
   assert.ok(!paths.includes("https://freegg.app/v1/usage"))
   assert.ok(!paths.includes("https://elysia.h-e.top/v1/usage"))

@@ -14,7 +14,7 @@ const factories = {
 }
 const checkinFactories = { ...factories, nbapi: plugins.NbapiPlugin }
 const legacyFactories = { ...factories, ninek: plugins.NineKPlugin }
-const allFactories = { ...legacyFactories, freegg: plugins.FreeGGPlugin, nbapi: plugins.NbapiPlugin, elysia: plugins.ElysiaPlugin, hollowapi: plugins.HollowApiPlugin }
+const allFactories = { ...legacyFactories, freegg: plugins.FreeGGPlugin, nbapi: plugins.NbapiPlugin, elysia: plugins.ElysiaPlugin, hollowapi: plugins.HollowApiPlugin, arcabox: plugins.ArcaboxPlugin }
 const until = new Date(Date.now() + 86400000).toISOString()
 const stateOf = id => id === "omniai"
   ? { enabled: true, checked_in: false, can_checkin: true, amount: "30.00", streak: 2, next_reset_at: until }
@@ -47,8 +47,8 @@ async function mockFetch(handler, run) {
   try { return await run(calls) } finally { globalThis.fetch = original }
 }
 
-test("主入口注册十个供应商，预设可选，旧顶层站点选项只作用于星驰", async () => {
-  expect(Object.values(plugins).filter(fn => typeof fn === "function")).toHaveLength(10)
+test("主入口注册十一个供应商，预设可选，旧顶层站点选项只作用于星驰", async () => {
+  expect(Object.values(plugins).filter(fn => typeof fn === "function")).toHaveLength(11)
   const config = {}
   for (const [id, factory] of Object.entries(allFactories)) {
     const hooks = await factory({}, {})
@@ -61,7 +61,7 @@ test("主入口注册十个供应商，预设可选，旧顶层站点选项只�
     expect(typeof hooks.auth.checkin).toBe(id === "freegg" ? "undefined" : "function")
     expect(hooks.auth.options).toEqual([])
   }
-  expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi", "elysia", "hollowapi"])
+  expect(Object.keys(config.provider)).toEqual(["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi", "elysia", "hollowapi", "arcabox"])
   expect(new Set(Object.values(SITE_PRESETS).map(site => site.icon)).size).toBeGreaterThan(1)
   const existingProvider = { name: "用户自定义的轻享名称", api: "https://custom.example.test/v1" }
   const existingConfig = { provider: { qingxiang: existingProvider } }
@@ -89,6 +89,15 @@ test("主入口注册十个供应商，预设可选，旧顶层站点选项只�
     baseUrl: "https://elysia.h-e.top/v1", panelBaseUrl: "https://elysia.h-e.top",
     loginUrl: "https://elysia.h-e.top/sign-up?aff=qNIM",
     panelKind: "elysia", checkin: "elysia",
+  })
+  expect(resolveSitePreset("arcabox")).toMatchObject({
+    baseUrl: "https://arcabox.org/v1", panelBaseUrl: "https://arcabox.org",
+    loginUrl: "https://arcabox.org/register?aff=9JFMYW6PEDWA",
+    checkin: "arcabox",
+  })
+  expect(resolveSitePreset("arcabox").panelKind).toBeUndefined()
+  expect(resolveSitePreset("arcabox", { sites: { arcabox: { baseUrl: "https://arcabox.example.test/v1/" } } })).toMatchObject({
+    panelBaseUrl: "https://arcabox.example.test", loginUrl: "https://arcabox.example.test/login",
   })
   expect(resolveSitePreset("ninek", { sites: { ninek: { baseUrl: "https://ninek.example.test/api/v1" } } }).panelBaseUrl).toBe("https://ninek.example.test")
   expect(resolveSitePreset("elysia", { sites: { elysia: { baseUrl: "https://elysia.example.test/v1/" } } })).toMatchObject({

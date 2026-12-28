@@ -21,4 +21,5 @@ export const SITE_ICONS = Object.freeze({
   nbapi: bundledIcon("nbapi.png.base64", "image/png"),
   elysia: bundledIcon("elysia.png.base64", "image/png"),
   hollowapi: bundledIcon("hollowapi.png.base64", "image/png"),
+  arcabox: bundledIcon("arcabox.svg", "image/svg+xml"),
 })

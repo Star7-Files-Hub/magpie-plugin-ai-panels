@@ -84,6 +84,14 @@ export const SITE_PRESETS = Object.freeze({
     loginUrl: "https://hollowapi.cv/sign-up?aff=132m",
     panelKind: "hollowapi", checkin: "hollowapi", lottery: false, gatewayCompatibility: false,
   }),
+  arcabox: Object.freeze({
+    id: "arcabox", name: "方舟Ai", label: "方舟Ai",
+    icon: SITE_ICONS.arcabox,
+    baseUrl: SITE_URLS.arcabox,
+    panelBaseUrl: "https://arcabox.org",
+    loginUrl: "https://arcabox.org/register?aff=9JFMYW6PEDWA",
+    checkin: "arcabox", lottery: false, gatewayCompatibility: false,
+  }),
 })
 
 // Accept retired entries from saved configurations without registering them.

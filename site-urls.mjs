@@ -9,4 +9,5 @@ export const SITE_URLS = Object.freeze({
   nbapi: "https://nbapi.moyuhut.top/v1",
   elysia: "https://elysia.h-e.top/v1",
   hollowapi: "https://hollowapi.cv/v1",
+  arcabox: "https://arcabox.org/v1",
 })
