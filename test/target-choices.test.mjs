@@ -46,7 +46,7 @@ test("absent usage support or rejected access leaves the local catalog available
 
 test("API choices use enabled site prefixes and give the current provider priority", () => {
   const { apis } = targetChoices({
-    presets: ["xingchi", "openminds", "ninek", "freegg", "elysia"],
+    presets: ["xingchi", "openminds", "ninek", "freegg", "elysia", "hollowapi"],
     baseUrl: "https://legacy.invalid/gateway/v1/",
     sites: { openminds: { enabled: false }, ninek: { baseUrl: "https://custom.invalid/alt/v1/" } },
   }, "ninek")
@@ -56,9 +56,11 @@ test("API choices use enabled site prefixes and give the current provider priori
   assert.ok(paths.includes("https://legacy.invalid/gateway/v1/chat/completions"))
   assert.ok(paths.includes("https://freegg.app/api/usage/token/"))
   assert.ok(paths.includes("https://elysia.h-e.top/api/usage/token/"))
+  assert.ok(paths.includes("https://hollowapi.cv/api/usage/token/"))
   assert.ok(paths.includes("/api/usage/token/"))
   assert.ok(!paths.includes("https://freegg.app/v1/usage"))
   assert.ok(!paths.includes("https://elysia.h-e.top/v1/usage"))
+  assert.ok(!paths.includes("https://hollowapi.cv/v1/usage"))
   assert.doesNotMatch(paths.join(" "), /openminds.one|xingchiapi.com|ninek.eu.cc|omniai.cc|nbapi.moyuhut.top/)
   assert.ok(values(targetChoices({}).apis).includes("/api/v1/user/balance"))
 })

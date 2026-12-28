@@ -41,6 +41,7 @@ import { legacyAccountOptOut, restoreAccountCheckin, restoreCheckinAction, withA
 import { legacyCheckinOptions, readCheckinSchedule } from "./checkin-schedule.mjs"
 import { resolveNinekApiKey, ninekUsage, performNinekCheckin } from "./ninek.mjs"
 import { resolveElysiaApiKey, elysiaUsage, usageEndpoint as elysiaUsageEndpoint, performElysiaCheckin, readElysiaAccessToken, normalizeElysiaUid } from "./elysia.mjs"
+import { resolveHollowApiApiKey, hollowApiUsage, usageEndpoint as hollowApiUsageEndpoint, performHollowApiCheckin } from "./hollowapi.mjs"
 import { freeggUsage, freeggLimits, capFreeggModels, setFreeggProtocols } from "./freegg.mjs"
 import {
   applyRequestHeaders,
@@ -1026,13 +1027,17 @@ async function persistPanelSession(input, auth, renewed, provider = PROVIDER) {
 async function browserAuthorize({ panelBase, userAgent, site = SITE_PRESETS.xingchi }) {
   const session = await openBrowserSession(site.loginUrl, {
     targetPrefix: `${new URL(site.loginUrl).origin}/`,
-    ...(site.panelKind === "ninek" ? { sessionKind: "ninek" } : site.panelKind === "elysia" ? { sessionKind: "elysia" } : {}),
+    ...(site.panelKind === "ninek"
+      ? { sessionKind: "ninek" }
+      : site.panelKind === "elysia" ? { sessionKind: "elysia" } : site.panelKind === "hollowapi" ? { sessionKind: "hollowapi" } : {}),
   })
   return {
     url: "",
     instructions: site.panelKind === "elysia"
       ? `请在刚打开的浏览器窗口里使用 LinuxDo 账号登录 ${site.name}（${new URL(site.loginUrl).hostname}），登录完插件会自动接手。`
-      : `在刚打开的浏览器窗口里登录 ${site.name}（${new URL(site.loginUrl).hostname}），登录完插件会自动接手。`,
+      : site.panelKind === "hollowapi"
+        ? `请在刚打开的浏览器窗口里登录或注册 HollowAPI 账号（${new URL(site.loginUrl).hostname}，可使用邮箱注册），登录完成后插件会自动接手。`
+        : `在刚打开的浏览器窗口里登录 ${site.name}（${new URL(site.loginUrl).hostname}），登录完插件会自动接手。`,
     method: "auto",
     opened: true,
     callback: async () => {
@@ -1057,6 +1062,27 @@ async function browserAuthorize({ panelBase, userAgent, site = SITE_PRESETS.xing
               ...(typeof profile.username === "string" && profile.username.trim() ? { username: profile.username.trim() } : {}),
               uid: String(profile.id), userId: profile.id,
               panelToken: accessToken, panelExpiresAt: 0,
+            },
+          }
+        }
+        if (site.panelKind === "hollowapi") {
+          const { key, profile, deviceId } = await resolveHollowApiApiKey(
+            panelBase,
+            found.accessToken,
+            ua,
+            undefined,
+            undefined,
+            found.deviceId,
+          )
+          return {
+            type: "success", key,
+            metadata: {
+              sitePreset: site.id, baseUrl: site.baseUrl, panelBaseUrl: panelBase,
+              email: profile.email || found.email || profile.username || found.username || `HollowAPI #${profile.id}`,
+              ...(typeof profile.username === "string" && profile.username.trim() ? { username: profile.username.trim() } : {}),
+              uid: String(profile.id), userId: profile.id,
+              panelToken: found.accessToken, panelExpiresAt: found.expiresAt || 0,
+              deviceId,
             },
           }
         }
@@ -1626,6 +1652,7 @@ async function createSitePlugin(input, options, preset) {
   const PROVIDER = site.id
   const isFreegg = site.id === "freegg"
   const isElysia = site.panelKind === "elysia"
+  const isHollowApi = site.panelKind === "hollowapi"
   const isApiKeyOnly = isFreegg || site.apiKeyOnly === true
   // magpie 的配置目录：分组缓存放在那里，插件目录不能放（见 GROUPS_FILE 那段）。
   const magpieDir = String(input?.directory ?? input?.worktree ?? "").trim()
@@ -1713,6 +1740,9 @@ async function createSitePlugin(input, options, preset) {
       if (isElysia) {
         return performElysiaCheckin({ site, token, uid: uidOf(auth), ua })
       }
+      if (isHollowApi) {
+        return performHollowApiCheckin({ site, token, deviceId: auth?.metadata?.deviceId, ua })
+      }
       let activeToken = token
       const result = await performCheckin({
         site, token, ua,
@@ -1754,7 +1784,7 @@ async function createSitePlugin(input, options, preset) {
           // 点一下就能登录：起一个浏览器窗口让用户正常登录，
           // 插件用 CDP 把面板的会话令牌取回来。
           type: "oauth",
-          label: `${site.label} ${site.panelKind === "ninek" ? "GitHub / 浏览器登录" : isElysia ? "LinuxDo / 浏览器登录" : "浏览器登录"}${site.checkin ? "（可自动签到）" : "（面板会话）"}`,
+          label: `${site.label} ${site.panelKind === "ninek" ? "GitHub / 浏览器登录" : isElysia ? "LinuxDo / 浏览器登录" : isHollowApi ? "账号 / 浏览器登录" : "浏览器登录"}${site.checkin ? "（可自动签到）" : "（面板会话）"}`,
           authorize: () => browserAuthorize({ panelBase, userAgent, site }),
         }]),
         {
@@ -1815,12 +1845,14 @@ async function createSitePlugin(input, options, preset) {
               key: "accessToken",
               message: site.panelKind === "ninek" ? "NineK 网站会话令牌（GitHub 登录后）"
                 : isElysia ? "Elysia 访问令牌（使用 LinuxDo 账号登录网站后获取；每次获取会重新生成）"
+                : isHollowApi ? "HollowAPI 访问令牌（浏览器登录后由 /api/user/auth/refresh 返回，仅保存在页面内存中）"
                 : "网页 access_token",
               placeholder: site.panelKind === "ninek" ? "localStorage 的 imageCreater_token"
                 : isElysia ? "网站返回的访问令牌"
+                : isHollowApi ? "网站返回的 access_token"
                 : "localStorage 的 auth_token",
             },
-            ...(site.panelKind === "ninek" || isElysia ? [] : [{
+            ...(site.panelKind === "ninek" || isElysia || isHollowApi ? [] : [{
               type: "password",
               key: "refreshToken",
               message: "refresh_token（可选，用于自动续期）",
@@ -1877,6 +1909,28 @@ async function createSitePlugin(input, options, preset) {
                     ...(typeof profile.username === "string" && profile.username.trim() ? { username: profile.username.trim() } : {}),
                     uid: String(profile.id), userId: profile.id,
                     panelToken: accessToken,
+                    ...(Object.keys(requestHeaders).length ? { requestHeaders } : {}),
+                    ...(Object.keys(modelApiHeaders.models).length || Object.keys(modelApiHeaders.apis).length ? { modelApiHeaders } : {}),
+                  },
+                }
+              } catch (err) {
+                return { type: "failed", error: String(err?.message ?? err) }
+              }
+            }
+
+            if (isHollowApi) {
+              try {
+                const { key, profile, deviceId } = await resolveHollowApiApiKey(panelBase, accessToken, ua, explicitKey)
+                return {
+                  type: "success", key,
+                  metadata: {
+                    sitePreset: site.id, baseUrl, panelBaseUrl: panelBase,
+                    email: profile.email || profile.username || `HollowAPI #${profile.id}`,
+                    ...(typeof profile.username === "string" && profile.username.trim() ? { username: profile.username.trim() } : {}),
+                    uid: String(profile.id), userId: profile.id,
+                    panelToken: accessToken,
+                    panelExpiresAt: 0,
+                    deviceId,
                     ...(Object.keys(requestHeaders).length ? { requestHeaders } : {}),
                     ...(Object.keys(modelApiHeaders.models).length || Object.keys(modelApiHeaders.apis).length ? { modelApiHeaders } : {}),
                   },
@@ -1997,6 +2051,11 @@ async function createSitePlugin(input, options, preset) {
         if (isElysia) {
           const url = elysiaUsageEndpoint(baseUrl).href
           return withCheckinStatus(await elysiaUsage(site, auth, ua, AbortSignal.timeout(15000),
+            gatewayRequestHeaders(auth, key, url, "GET")), auth)
+        }
+        if (isHollowApi) {
+          const url = hollowApiUsageEndpoint(baseUrl).href
+          return withCheckinStatus(await hollowApiUsage(site, auth, ua, AbortSignal.timeout(15000),
             gatewayRequestHeaders(auth, key, url, "GET")), auth)
         }
         if (site.panelKind === "ninek") {
@@ -2121,7 +2180,7 @@ async function createSitePlugin(input, options, preset) {
       } : {}),
       // magpie 自己的钩子：账号的会话快过期时由 magpie 调，续期后写回账号。
       // 面板令牌过期不影响网关请求，但签到要用，所以两者都要保住。
-      ...(site.panelKind === "ninek" || isElysia || isApiKeyOnly ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
+      ...(site.panelKind === "ninek" || isElysia || isHollowApi || isApiKeyOnly ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
         if (authMismatch(auth)) return {}
         const refreshToken = refreshTokenOf(auth)
         if (!refreshToken) return {}
@@ -2388,7 +2447,7 @@ async function createSitePlugin(input, options, preset) {
         if (!key) return modelFallback()
         if (authMismatch(auth)) return modelFallback()
         const ua = pickUserAgent(null, userAgent)
-        if (site.panelKind === "ninek" || isElysia || isApiKeyOnly) {
+        if (site.panelKind === "ninek" || isElysia || isHollowApi || isApiKeyOnly) {
           const requestHeaders = gatewayRequestHeaders(auth, key, `${baseUrl}/models`, "GET")
           const rows = await listModelsForKey(key, ua, baseUrl, requestHeaders)
           if (!rows.length) return modelFallback()
@@ -2612,3 +2671,4 @@ export const NineKPlugin = (input, options) => createSitePlugin(input, options, 
 export const FreeGGPlugin = (input, options) => createSitePlugin(input, options, "freegg")
 export const NbapiPlugin = (input, options) => createSitePlugin(input, options, "nbapi")
 export const ElysiaPlugin = (input, options) => createSitePlugin(input, options, "elysia")
+export const HollowApiPlugin = (input, options) => createSitePlugin(input, options, "hollowapi")

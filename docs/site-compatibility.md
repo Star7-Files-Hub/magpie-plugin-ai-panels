@@ -1,7 +1,7 @@
 # 多站点 AI 面板：站点接口核对
 
-本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.17。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
-下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG、NBAPI 与 Elysia（2026-12-27 核对）的适配范围。核对时未使用账号凭据，也未执行登录、注册、签到、邀请奖励领取或模型调用。所有预设的自定义地址（`baseUrl`、`panelBaseUrl`、`loginUrl`）、NineK 与 Elysia 站点地址和签到面板地址仅接受 HTTPS URL，明文 `http://`（包括回环地址）、内嵌账号密码以及不允许的查询参数或片段会被拒绝并返回中文错误。
+本文对应 [magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels) 0.6.18。安装和更新见[公开仓库安装说明](../README.md#安装和更新)。
+下文保留 2026-12-12（北京时间）对原有站点公开页面、前端脚本及未登录 GET 请求的核对记录，另列新版 FreeGG、NBAPI、Elysia（2026-12-27 核对）与 HollowAPI（2026-12-28 核对）的适配范围。核对时未使用账号凭据，也未执行登录、注册、签到、邀请奖励领取或模型调用。所有预设的自定义地址（`baseUrl`、`panelBaseUrl`、`loginUrl`）、NineK、Elysia 与 HollowAPI 站点地址和签到面板地址仅接受 HTTPS URL，明文 `http://`（包括回环地址）、内嵌账号密码以及不允许的查询参数或片段会被拒绝并返回中文错误。
 
 ## OmniAI
 
@@ -114,8 +114,9 @@
 OpenMinds、OmniAI、轻享 AI 与雍和 AI 的公开前端属于 Sub2API 面板体系，但每日领取使用
 各站不同的独立路由与字段；预设同时绑定地址和签到适配器。NineK 使用独立面板，
 网站 JWT、模型 API key 和签到路由均单独适配。FreeGG 仅使用 New API 的密钥接口；Elysia 使用
-New API 面板，但以访问令牌加 `New-Api-User` 鉴权，签到与用量字段单独适配。替换域名只有在目标站同时采用相同
-的登录、模型、签到路径与字段时才可沿用适配器。
+New API 面板，但以访问令牌加 `New-Api-User` 鉴权，签到与用量字段单独适配。HollowAPI 使用 New API
+风格面板，但访问令牌通过 Cookie 会话刷新，面板请求以访问令牌加 `X-Device-Id` 鉴权，每日奖励使用独立的
+`/api/user/daily-rewards` 接口。替换域名只有在目标站同时采用相同的登录、模型、签到路径与字段时才可沿用适配器。
 
 ## 浏览器登录存储与供应商图标
 
@@ -132,24 +133,24 @@ New API 面板，但以访问令牌加 `New-Api-User` 鉴权，签到与用量�
 受保护页面的回退、跨源拒绝、拒绝时诊断、恢复与取消；本次未用真实账号验证 Chrome 对该站的实际
 CDP 行为。
 
-九个 `auth.icon` 以资源文件随包携带，运行时不请求第三方图床。星驰使用
+十个 `auth.icon` 以资源文件随包携带，运行时不请求第三方图床。星驰使用
 `https://xingchiapi.com/logo.svg`；OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，替换此前与星驰
 内容相同的 `https://sub.omniai.cc/logo.svg`。OpenMinds 的 PNG、轻享的 SVG、雍和的
 PNG 从相应首页公开配置中的内嵌 Logo 提取；
-NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 和 NBAPI 使用各自站点的 PNG 图标；Elysia 使用公开的 `https://elysia.h-e.top/logo.png`。
+NineK 使用其公开登录页面引用的 `https://ninek.eu.cc/ninek-logo.png`。FreeGG 和 NBAPI 使用各自站点的 PNG 图标；Elysia 使用公开的 `https://elysia.h-e.top/logo.png`；HollowAPI 使用公开的 `https://hollowapi.cv/logo.png`（128×128 PNG），已随包保存为 `icons/hollowapi.png.base64`。
 各站图标分别绑定到供应商自身的 `auth.icon`，仅用于识别相应站点，权利归各自权利人所有。
 
-现有离线测试涵盖九站网关路由、八站签到、账号隔离、Sub2API 令牌续期、NineK 与 Elysia 的网站会话和模型 key 分离、金额与连续天数、重复签到、错误响应、
-API key 请求头、模型来源、分组和缓存隔离，以及 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 分页边界/复查/中止和 CDP 超时。真实账号的完整登录、领取和模型调用仍需
+现有离线测试涵盖十站网关路由、九站签到、账号隔离、Sub2API 令牌续期、NineK、Elysia 与 HollowAPI 的网站会话和模型 key 分离、金额与连续天数、重复签到、错误响应、
+API key 请求头、模型来源、分组和缓存隔离，以及 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 分页边界/复查/中止、HollowAPI 会话刷新/设备 ID/精确登录链接和 CDP 超时。真实账号的完整登录、领取和模型调用仍需
 用户在相应供应商登录后验证，公开接口核对不能证明账号相关操作一定成功。
 
 ## Magpie 原生签到
 
-除 FreeGG 外，其余八个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
+除 FreeGG 外，其余九个预设都通过 `auth.checkin` 向 Magpie 声明签到能力。Magpie 负责显示开关、安排时间、选择账号、去重和保存结果。插件收到 Magpie 的调用后，按该站的协议检查状态、在可领取时提交请求，并返回结果。插件没有独立的定时器。仅用模型 API key 登录的账号缺少网页会话，无法签到。
 
 | Magpie 原生入口 | 作用 |
 | --- | --- |
-| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。八站默认关闭，各站独立。 |
+| 「用量」页该站首个账号的「自动签到」，或「供应商 → 编辑 → 高级 → 路由 → 签到」中的「每日自动签到」 | 共用 `settings/plugin-checkin`，控制同一个 `pluginCheckins[供应商 ID]`。九站默认关闭，各站独立。 |
 | 「高级 → 路由 → 签到」中的账号开关 | Magpie 只列出勾选「使用」的账号。原版 `v0.1.6343` 在同站有至少两个这样的账号时显示「关闭 / 开启」。通过 `settings/checkin-account` 保存到 `checkinOff`，按供应商和登录账号标识区分。关闭总开关仍保留账号选择。[兼容补丁](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels/blob/main/compat/README.md) 补齐单账号开关，并修复同名卡片的设置定位。 |
 | 「用量」页该站的「立即签到」 | 通过 `usage/plugin-checkin` 处理该站待签账号，跳过排除的账号。 |
 | 供应商编辑页账号行或「高级 → 路由 → 签到」中的单账号签到 | 通过 `usage/checkin-account` 指定一个账号。即使该账号被排除在自动签到之外，也可在编辑页中单独手动签到。操作不改变每日开关。 |
@@ -174,16 +175,16 @@ API key 请求头、模型来源、分组和缓存隔离，以及 HTTPS 地址�
 
 ### 原生签到的离线验证记录
 
-0.6.10 的 22 个文件中，463 项测试全部通过，覆盖星驰签到后清票/开盲盒（上限 20 次、失败签到不触发、续期令牌复用、非星驰站点隔离）与用量驱动抽奖。0.6.12 的 25 个测试文件共 489 项离线测试全部通过；该版本继续使用 Magpie 原生调度，并把历史归档边界默认设为 15 条模型输出，可通过插件选项 `repackQuantum` 调整为 1–60 的整数。归档会保留完整原文、附件和当前请求，只有达到已知模型上限时才重打包。0.6.17 新增 Elysia 签到，27 个测试文件共 556 项离线测试全部通过；并补充 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 密钥对象响应兼容、分页边界与复查提示等离线回归；以上验证不涉及实际网关、真实账号或定时器到点执行。
+0.6.10 的 22 个文件中，463 项测试全部通过，覆盖星驰签到后清票/开盲盒（上限 20 次、失败签到不触发、续期令牌复用、非星驰站点隔离）与用量驱动抽奖。0.6.12 的 25 个测试文件共 489 项离线测试全部通过；该版本继续使用 Magpie 原生调度，并把历史归档边界默认设为 15 条模型输出，可通过插件选项 `repackQuantum` 调整为 1–60 的整数。归档会保留完整原文、附件和当前请求，只有达到已知模型上限时才重打包。0.6.17 新增 Elysia 签到，27 个测试文件共 556 项离线测试全部通过；并补充 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 密钥对象响应兼容、分页边界与复查提示等离线回归。0.6.18 新增 HollowAPI 签到，28 个测试文件共 578 项离线测试全部通过；新增 `test/hollowapi.test.mjs` 的 21 项测试覆盖预设注册与精确登录链接、浏览器刷新表达式与会话等待、设备 ID、密钥选取、签到领取/复查/中断、Telegram 与 Turnstile 提示、用量换算、网关规则隔离、站点绑定变化和中止；以上验证不涉及实际网关、真实账号或定时器到点执行。
 
 ## 按 API 密钥、模型或 API 路径设置请求头
 
-九个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
+十个预设共用插件级 `apiKeyHeaders` 和 `modelApiHeaders`。API 密钥按实际使用的 key 精确匹配，包含切换分组后选中的 key。站点级 key 规则按头名称与全局规则合并，同名头由站点规则覆盖。API 路径规则按精确路径匹配，可选 HTTP 方法。完整 URL 规则会额外限定 origin。模型规则按请求体中的模型 ID 精确匹配，并优先于 API 路径规则。主模型请求、模型列表、网关用量以及工具能力探测都经过同一规则解析。同类模型/API 规则中，账号保存的请求头覆盖插件全局规则中的同名头。`sites.<预设>.modelApiHeaders` 则为该预设替代全局模型/API 规则。规则头只加到已配置的模型网关 origin，面板登录和签到请求不使用它们。请求头使用 `Headers.set` 合并，因此同名的 `user-agent`、`originator` 等字段会覆盖调用方原值；星驰 GPT/Codex 的手动 `user-agent` 需要至少为 `codex_cli_rs/0.178.0`，旧版本如 `0.167.0` 会被网关拒绝。
 
 0.6.11 的内嵌面板和本地编辑器均可下拉选择「模型 ID」和「API 路径」。选择「自定义…」可补充列表外的匹配值；0.6.12 同步加入 `gpt-6.3-astra` 的 `persistent` 思考档位和 `priority` 服务档位。
 
 - 模型候选来自已配置的规则和内置模型。内嵌面板还会通过 Magpie 的 `usage:day` 读取本站近 30 天使用过的模型并优先展示。用量读取不可用时保留其他候选。下拉列表不代表密钥的实时模型权限。
-- 路径候选包括启用站点的通用路径、限定单站的完整 URL 和已配置路径。NineK 的模型前缀为 `/api/v1`，FreeGG 和 Elysia 的用量路径为 `/api/usage/token/`。
+- 路径候选包括启用站点的通用路径、限定单站的完整 URL 和已配置路径。NineK 的模型前缀为 `/api/v1`，FreeGG、Elysia 和 HollowAPI 的用量路径为 `/api/usage/token/`。
 
 供应商编辑页内嵌的「请求头」面板支持按 API 密钥、模型 ID 或 API 路径匹配。单条规则直接点「保存」；多条规则可先「暂存并继续添加」，最后统一保存。此面板与下述本地编辑器都修改插件请求头配置，不要求重新登录已有账号。
 
@@ -221,3 +222,31 @@ Magpie 账号设置界面不提供已有账号 metadata 的任意 JSON 编辑入
 - 插件请求同时发送 `Authorization: Bearer <访问令牌>` 与 `New-Api-User: <uid>`；模型/网关请求头规则不会加到面板登录和签到请求。签到先 GET 状态，仅在 `enabled: true` 且 `checked_in_today: false` 时 POST 一次；领取结果缺少 `quota_awarded` 时只读复查 GET，领取请求返回普通业务失败或连接中断时只读复查一次 GET，不重发 POST；过期、已签、未开放、Turnstile 直接结束，也不猜测奖励。领取连接中断仅对连接级异常使用“领取连接中断”提示，非连接异常（如超时）单独提示请求异常，两者均保留“领取结果尚未确认，未重复发送领取请求”；CDP 超时只匹配完整错误消息 `CDP timed out`，避免包含该文本的其他错误被误判。当前只读核对 `/api/status` 为 `turnstile_check: false`；若站点日后开启 Turnstile 人机验证并返回相关错误，插件不会绕过，直接失败并提示到网站手动签到；禁用返回未开放；HTTP 401 或令牌无效提示重新使用 LinuxDo 账号登录。状态 GET 遇连接级错误最多补试一次。
 - 用量：有面板会话时并行读取 `/api/user/self` 与签到状态，余额按 500,000 原始额度 = 1 火花显示；仅 API key 时读取 `GET /api/usage/token/`，不限额密钥只显示已用额度，不伪造余额。
 - 离线测试 `test/elysia.test.mjs` 使用模拟响应和模拟 CDP，覆盖预设、LinuxDo 登录提示与链接、uid/令牌/密钥流程、并发串行、签到领取与不确定结果复查、Turnstile、用量换算、网关规则隔离、站点绑定变化、分页边界与复查提示、AbortSignal 中止和 CDP 超时；未使用真实账号登录、领取或模型调用。
+
+## HollowAPI（hollowapi.cv）
+
+2026-12-28（北京时间）只读核对 `https://hollowapi.cv/` 与 `https://hollowapi.cv/rewards` 的公开页面、前端脚本和无需登录的接口，未使用账号、Cookie、API key 或负责人凭据，未执行注册、登录、签到 POST、Turnstile 或模型调用。负责人提供的账号登录链接为 `https://hollowapi.cv/sign-up?aff=132m`，已原样用于预设 `loginUrl` 与浏览器登录页；未实际走注册流程验证该链接的落地页面或邀请参数效果。
+
+### 已实测确认（未登录只读）
+
+- `/` 与 `/rewards` 返回同一 SPA HTML（标题 `Hollow API`），主脚本为 `/static/js/index.64d5f1024a.js`；响应头包含 `X-Oneapi-Request-Id`。
+- `GET https://hollowapi.cv/api/status` 返回 `system_name: "Hollow API"`、`server_address: "https://hollowapi.cv"`、`checkin_enabled: false`、`turnstile_check: false`、`turnstile_site_key: ""`、`quota_display_type: "USD"`、`quota_per_unit: 500000`、`usd_exchange_rate: 7.3`；注册开启、邮箱验证关闭、OAuth/passkey 关闭、`login_encryption_enabled: false`。
+- 未授权 API 返回 HTTP 401 JSON `{"code":"AUTH_UNAUTHORIZED","message":"Unauthorized, invalid access token","success":false}`。`/logo.png` 为 128×128 PNG（9,945 字节），已保存为 `icons/hollowapi.png.base64`。
+
+### 从前端源码推断（未使用真实账号验证授权响应）
+
+- 签到页面 chunk `qzi.js` 调用 `GET /api/user/daily-rewards`（要求 `success && data`）与 `POST /api/user/daily-rewards/claim`（无请求体）。成功提示读取 `e.data.message || "Daily reward claimed!"` 后刷新；错误提示读取 `e.data?.message || "Unable to claim reward"` 或 `response.data.message || "Failed to load daily rewards"`。状态字段包括 `current_streak`、`claimed_today`、`next_claim_sec`、`next_day`（缺省按 1 处理）、`ladder`（`[{day,label}]`）、`telegram_linked`、`in_tg_channel`、`channel_url`（`https://t.me/Hollowapi`）、`bot_url`（`https://t.me/Hollowapibot`）和 `astra`（`limit_usd`、`used_usd`）。已领取时页面显示 `Next reward in ...`；按钮为 `Claim Day ${next_day ?? 1}`，在请求中、加载中、无数据或 `claimed_today` 时禁用。`!telegram_linked || !in_tg_channel` 时页面显示“Join @Hollowapi & Link Telegram to Unlock Rewards”，提示通过 @hollowapibot 绑定后加入 @Hollowapi；前端不阻止点击领取，服务端可能拒绝。
+- 认证：访问令牌只保存在页面内存的 zustand store，不写入 `localStorage`。页面 Cookie `new_api_has_session` 存在时，启动阶段调用 `POST /api/user/auth/refresh`（axios `withCredentials: true`、无请求体、可选 `X-Auth-Session: sid`，请求头含 `Cache-Control: no-cache, no-store`）；响应为 `{success: true, data: {access_token, token_type: "Bearer", access_expires_at, user, session}}`，其中 `access_expires_at` 为 Unix 秒，`user` 含正整数 `id`、`username`、`role` 与可选 `email`，`session` 含 `sid`、`current`、`login_method`、IP、UA 与时间字段。401 时重试一次刷新；刷新错误码包括 `AUTH_REFRESH_RACE` 与 `AUTH_SESSION_MISMATCH`。登录与注册分别调用 `POST /api/user/login?turnstile=...`、`POST /api/user/register?turnstile=...`，登出为 `POST /api/user/auth/logout`；插件不会提交这些表单。
+- 请求头：axios 拦截器从 `localStorage.hollow_device_id`、Cookie `hollow_did` 或新生成的 `dev_` 加 24 位十六进制取得设备 ID 并持久化，取值需匹配 `/^[A-Za-z0-9_-]{8,128}$/`；面板请求发送 `Authorization: Bearer <access_token>` 与 `X-Device-Id`，不发送 `New-Api-User`。
+- 其他前端接口包括 `/api/user/self`、`/api/user/self/groups`、`/api/user/models`、`/api/status`、`/api/notice`、`/api/pricing`。API 密钥 chunk `kc.js` 使用 `GET /api/token/?p=&size=`（返回 `items`、`total` 及可选 `page_size`）、`POST /api/token/`、`POST /api/token/:id/key`（返回字符串或 `{key}`），以及修改、删除与搜索接口；结构与本插件已适配的 Elysia New API 面板一致。公开状态中的 `checkin_enabled: false` 对应旧 `/api/user/checkin` 接口，不是每日奖励接口。
+
+### 插件适配（0.6.18）
+
+- 新增 `hollowapi` 预设：网关 `https://hollowapi.cv/v1`，面板 `https://hollowapi.cv`，`panelKind: "hollowapi"`、`checkin: "hollowapi"`，`loginUrl` 严格为 `https://hollowapi.cv/sign-up?aff=132m`（单元测试精确断言），每日签到页面为 `https://hollowapi.cv/rewards`。
+- 浏览器登录：打开上述登录链接，提示在页面中登录或注册 HollowAPI 账号（可使用邮箱注册）；只在返回站点 origin 且存在 `new_api_has_session` Cookie 时，在页面上下文调用 `POST /api/user/auth/refresh`（`credentials: "include"`，无请求体，可选 `X-Device-Id`），严格校验响应字段并轮询等待登录完成。401、409、5xx、`AUTH_REFRESH_RACE`、`AUTH_SESSION_MISMATCH` 与网络错误按可重试处理；持续的非临时错误在 4 秒宽限后报错。插件不保存浏览器 Cookie。
+- 取得访问令牌后读取 `GET /api/user/self`，分页读取 `GET /api/token/?p=&size=100`，优先复用可用的 `magpie` 密钥，其次复用其他可用密钥；仅在列表完整且没有可用密钥时创建 `magpie`（`unlimited_quota: true`、`expired_time: -1`），再按分页完整性复查并调用 `POST /api/token/:id/key` 读取密钥（兼容字符串与 `{key}`），缺少 `sk-` 前缀时补齐。分页异常、重复页、格式异常或创建后复查异常均单独提示，不会误判为“未创建新密钥”。网页令牌登录只要求 `access_token`，可选填现有 API key，不要求 `uid` 或 `refresh_token`；未手动指定 key 时走同一密钥选取流程。设备 ID 优先复用浏览器会话中的值，否则生成并保存 `dev_` 加 24 位十六进制。
+- 面板请求发送 `Authorization: Bearer <access_token>` 与 `X-Device-Id`，不发送 `New-Api-User`；模型/网关请求头规则只加到模型网关和 API key 用量请求，不用于面板登录、签到和余额读取。访问令牌失效时提示重新通过浏览器登录或在网站重新获取访问令牌。
+- 每日签到：先 `GET /api/user/daily-rewards`，仅在 `enabled !== false` 且 `claimed_today: false` 时 `POST /api/user/daily-rewards/claim` 一次（无请求体）。状态解析 `claimed_today`、`current_streak`、`next_claim_sec`、`next_day`、`ladder`、`telegram_linked`、`in_tg_channel` 与可选 `astra`；`enabled: false` 返回未开放，`claimed_today: true` 返回已签到。领取结果不明确、普通业务失败或连接中断时只读复查 `GET` 一次，不重复提交 `POST`，也不猜测奖励；连接中断与非连接异常使用不同提示，均保留“领取结果尚未确认，未重复发送领取请求”。状态 `GET` 遇连接级错误最多补试一次。领取成功返回第几天与 `ladder` 中对应奖励文案；未绑定 Telegram 或未加入 `@Hollowapi` 时在签到状态中提示该条件，领取被站点以 Telegram 限制拒绝时提示先在网站完成绑定与加入；返回 Turnstile 相关错误时直接失败并提示到网站手动签到，不绕过验证码。
+- 签到状态显示：未开放显示“当前未开放”；已签显示“今日已签到 · 连续 N 天”；可签显示“今日可签到 · 第 N 天（奖励）”，未满足 Telegram 条件时附加“需绑定 Telegram 并加入 @Hollowapi”。已签且服务端返回 `next_claim_sec` 时按其倒计时，否则按下一个 UTC 零点估算重置时间。
+- 用量：有面板会话时并行读取 `GET /api/user/self` 与 `GET /api/user/daily-rewards`，按每 500,000 原始额度 = 1 USD 显示账户余额、累计使用、请求次数与每日签到窗口；仅 API key 时读取网关同源 `GET /api/usage/token/`（由网关地址去掉末尾 `/v1` 后拼接），不限额密钥只显示已用额度，不伪造余额。模型列表走 `GET /v1/models`。
+- 离线测试 `test/hollowapi.test.mjs` 共 21 项，使用模拟响应与模拟浏览器求值，覆盖预设注册、精确登录链接 `https://hollowapi.cv/sign-up?aff=132m`、图标、浏览器刷新表达式与会话等待、设备 ID、密钥分页/创建/复查、签到状态与领取/复查/中断、Telegram 与 Turnstile 提示、用量换算、网关规则隔离、站点绑定变化、AbortSignal 中止和浏览器登录回调；未使用真实账号登录、领取或模型调用。真实账号的状态样例、领取响应、Telegram 服务端校验与 Turnstile 触发条件未在线验证；登录链接的注册落地效果也未实际访问验证。
