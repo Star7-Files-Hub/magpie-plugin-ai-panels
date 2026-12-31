@@ -46,7 +46,7 @@ test("absent usage support or rejected access leaves the local catalog available
 
 test("API choices use enabled site prefixes and give the current provider priority", () => {
   const { apis } = targetChoices({
-    presets: ["xingchi", "openminds", "ninek", "freegg", "elysia", "hollowapi", "arcabox"],
+    presets: ["xingchi", "openminds", "ninek", "elysia", "hollowapi", "arcabox"],
     baseUrl: "https://legacy.invalid/gateway/v1/",
     sites: { openminds: { enabled: false }, ninek: { baseUrl: "https://custom.invalid/alt/v1/" } },
   }, "ninek")
@@ -54,12 +54,10 @@ test("API choices use enabled site prefixes and give the current provider priori
   const paths = values(apis)
   assert.ok(paths.includes("/alt/v1/responses"))
   assert.ok(paths.includes("https://legacy.invalid/gateway/v1/chat/completions"))
-  assert.ok(paths.includes("https://freegg.app/api/usage/token/"))
   assert.ok(paths.includes("https://elysia.h-e.top/api/usage/token/"))
   assert.ok(paths.includes("https://hollowapi.cv/api/usage/token/"))
   assert.ok(paths.includes("https://arcabox.org/v1/usage"))
   assert.ok(paths.includes("/api/usage/token/"))
-  assert.ok(!paths.includes("https://freegg.app/v1/usage"))
   assert.ok(!paths.includes("https://elysia.h-e.top/v1/usage"))
   assert.ok(!paths.includes("https://hollowapi.cv/v1/usage"))
   assert.doesNotMatch(paths.join(" "), /openminds.one|xingchiapi.com|ninek.eu.cc|omniai.cc|nbapi.moyuhut.top/)
@@ -67,16 +65,16 @@ test("API choices use enabled site prefixes and give the current provider priori
 })
 
 test("a renamed Magpie provider keeps its own history but selects the original site URLs", async () => {
-  const id = "freegg-plugin"
+  const id = "elysia-plugin"
   const recent = await recentModelIds({
     context: { provider: { id } },
     async read() {
-      return { agents: [{ models: [{ provider: "freegg", model: "other" }, { provider: id, model: "mine" }] }] }
+      return { agents: [{ models: [{ provider: "elysia", model: "other" }, { provider: id, model: "mine" }] }] }
     },
   })
   assert.deepEqual(recent, ["mine"])
   const { apis } = targetChoices({}, id, recent)
-  assert.equal(apis[1].label, "仅本站 · freegg.app")
+  assert.equal(apis[1].label, "仅本站 · elysia.h-e.top")
 })
 
 test("saved paths and URLs stay selectable once each without their HTTP method", () => {

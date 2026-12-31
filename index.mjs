@@ -43,7 +43,6 @@ import { resolveNinekApiKey, ninekUsage, performNinekCheckin } from "./ninek.mjs
 import { resolveElysiaApiKey, elysiaUsage, usageEndpoint as elysiaUsageEndpoint, performElysiaCheckin, readElysiaAccessToken, normalizeElysiaUid } from "./elysia.mjs"
 import { resolveHollowApiApiKey, hollowApiUsage, usageEndpoint as hollowApiUsageEndpoint, performHollowApiCheckin } from "./hollowapi.mjs"
 import { arcaboxCheckinWindow, performArcaboxCheckin, readArcaboxCheckinStatus } from "./arcabox.mjs"
-import { freeggUsage, freeggLimits, capFreeggModels, setFreeggProtocols } from "./freegg.mjs"
 import {
   applyRequestHeaders,
   normalizeApiKeyHeaders,
@@ -1669,10 +1668,8 @@ async function createSitePlugin(input, options, preset) {
   if (!site.enabled) return {}
   options = site.settings
   const PROVIDER = site.id
-  const isFreegg = site.id === "freegg"
   const isElysia = site.panelKind === "elysia"
   const isHollowApi = site.panelKind === "hollowapi"
-  const isApiKeyOnly = isFreegg || site.apiKeyOnly === true
   // magpie 的配置目录：分组缓存放在那里，插件目录不能放（见 GROUPS_FILE 那段）。
   const magpieDir = String(input?.directory ?? input?.worktree ?? "").trim()
   const baseUrl = site.baseUrl
@@ -1802,7 +1799,6 @@ async function createSitePlugin(input, options, preset) {
         models: site.id === "xingchi"
           ? Object.fromEntries(Object.entries(MODELS).map(([id, spec]) => [id, modelEntry(spec, id)])) : {},
       }
-      if (isFreegg) capFreeggModels(cfg.provider[PROVIDER].models, site.contextLimit)
     },
 
     auth: {
@@ -1810,13 +1806,13 @@ async function createSitePlugin(input, options, preset) {
       icon: site.icon,
       options: checkinOptions,
       methods: [
-        ...(isApiKeyOnly ? [] : [{
+        {
           // 点一下就能登录：起一个浏览器窗口让用户正常登录，
           // 插件用 CDP 把面板的会话令牌取回来。
           type: "oauth",
           label: `${site.label} ${site.panelKind === "ninek" ? "GitHub / 浏览器登录" : isElysia ? "LinuxDo / 浏览器登录" : isHollowApi ? "账号 / 浏览器登录" : "浏览器登录"}${site.checkin ? "（可自动签到）" : "（面板会话）"}`,
           authorize: () => browserAuthorize({ panelBase, userAgent, site }),
-        }]),
+        },
         {
           type: "api",
           label: `${site.label} API key`,
@@ -1858,7 +1854,7 @@ async function createSitePlugin(input, options, preset) {
             }
           },
         },
-        ...(isApiKeyOnly ? [] : [{
+        {
           // 网页令牌方式：签到需要面板的 JWT，API key 干不了这事。
           // 面板登录被 Turnstile 守着，只能让用户从浏览器里复制令牌。
           type: "api",
@@ -2054,7 +2050,7 @@ async function createSitePlugin(input, options, preset) {
               },
             }
           },
-        }]),
+        },
       ],
       // 网关额度。
       //
@@ -2074,10 +2070,6 @@ async function createSitePlugin(input, options, preset) {
         const mismatch = authMismatch(auth)
         if (mismatch) return { error: mismatch, windows: [] }
         const ua = pickUserAgent(null, userAgent)
-        if (isFreegg) {
-          const url = new URL("/api/usage/token/", baseUrl).href
-          return freeggUsage(url, key, ua, gatewayRequestHeaders(auth, key, url, "GET"))
-        }
         if (isElysia) {
           const url = elysiaUsageEndpoint(baseUrl).href
           return withCheckinStatus(await elysiaUsage(site, auth, ua, AbortSignal.timeout(15000),
@@ -2220,7 +2212,7 @@ async function createSitePlugin(input, options, preset) {
       } : {}),
       // magpie 自己的钩子：账号的会话快过期时由 magpie 调，续期后写回账号。
       // 面板令牌过期不影响网关请求，但签到要用，所以两者都要保住。
-      ...(site.panelKind === "ninek" || isElysia || isHollowApi || isApiKeyOnly ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
+      ...(site.panelKind === "ninek" || isElysia || isHollowApi ? {} : { refreshLead: 5 * 60 * 1000, async refresh(auth) {
         if (authMismatch(auth)) return {}
         const refreshToken = refreshTokenOf(auth)
         if (!refreshToken) return {}
@@ -2481,13 +2473,12 @@ async function createSitePlugin(input, options, preset) {
     provider: {
       id: PROVIDER,
       async models(provider, { auth } = {}) {
-        if (isFreegg) capFreeggModels(provider.models, site.contextLimit)
         const modelFallback = () => site.id === "xingchi" ? fallbackModels(provider.models) : provider.models
         const key = apiKeyOf(auth)
         if (!key) return modelFallback()
         if (authMismatch(auth)) return modelFallback()
         const ua = pickUserAgent(null, userAgent)
-        if (site.panelKind === "ninek" || isElysia || isHollowApi || isApiKeyOnly) {
+        if (site.panelKind === "ninek" || isElysia || isHollowApi) {
           const requestHeaders = gatewayRequestHeaders(auth, key, `${baseUrl}/models`, "GET")
           const rows = await listModelsForKey(key, ua, baseUrl, requestHeaders)
           if (!rows.length) return modelFallback()
@@ -2504,10 +2495,6 @@ async function createSitePlugin(input, options, preset) {
               },
               { apiId: id, name: modelDisplayName(id, row.display_name ?? row.name), baseUrl },
             )
-            if (isFreegg) {
-              if (!setFreeggProtocols(entry, row)) continue
-              entry.limit = freeggLimits(entry.limit, site.contextLimit, row, Boolean(spec), provider.models?.[id]?.limit)
-            }
             out[id] = entry
           }
           return Object.keys(out).length ? out : provider.models
@@ -2708,7 +2695,6 @@ export const OmniAIPlugin = (input, options) => createSitePlugin(input, options,
 export const QingxiangPlugin = (input, options) => createSitePlugin(input, options, "qingxiang")
 export const YonghePlugin = (input, options) => createSitePlugin(input, options, "yonghe")
 export const NineKPlugin = (input, options) => createSitePlugin(input, options, "ninek")
-export const FreeGGPlugin = (input, options) => createSitePlugin(input, options, "freegg")
 export const NbapiPlugin = (input, options) => createSitePlugin(input, options, "nbapi")
 export const ElysiaPlugin = (input, options) => createSitePlugin(input, options, "elysia")
 export const HollowApiPlugin = (input, options) => createSitePlugin(input, options, "hollowapi")

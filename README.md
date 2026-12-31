@@ -1,6 +1,6 @@
 # 多站点 AI 面板
 
-`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供十一个独立的供应商预设。星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI、NineK、NBAPI、Elysia、HollowAPI 和方舟Ai 支持 Magpie 原生签到；FreeGG 仅使用 API key，其中 FreeGG 的上下文窗口最多 180,000 token。原有 `xingchi` 账号与顶层选项继续兼容。
+`magpie-plugin-ai-panels` 为 Magpie / OpenCode 提供十个独立的供应商预设，星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI、NineK、NBAPI、Elysia、HollowAPI 和方舟Ai 全部支持 Magpie 原生签到。原有 `xingchi` 账号与顶层选项继续兼容。
 
 仓库：[Star7-Files-Hub/magpie-plugin-ai-panels](https://github.com/Star7-Files-Hub/magpie-plugin-ai-panels)。
 基于 [2228293026/magpie-plugin-xingchi](https://github.com/2228293026/magpie-plugin-xingchi) 扩展，
@@ -16,13 +16,12 @@
 | `qingxiang` | `https://gogo.aiqingxiang.xyz/v1` | `GET /api/v1/check-in/status`，`POST /api/v1/check-in` |
 | `yonghe` | `https://a.12300.top/v1` | `GET /api/checkin/status`，`POST /api/checkin` |
 | `ninek` | `https://ninek.eu.cc/api/v1` | `GET/POST /api/user/check-in`，使用网站会话 JWT |
-| `freegg` | `https://freegg.app/v1` | 仅支持 API key 登录，未接入签到 |
 | `nbapi` | `https://nbapi.moyuhut.top/v1` | `GET /api/v1/user/daily-checkin`，`POST /api/v1/user/daily-checkin/claim` |
 | `elysia` | `https://elysia.h-e.top/v1` | `GET/POST /api/user/checkin`，使用访问令牌与 `New-Api-User` |
 | `hollowapi` | `https://hollowapi.cv/v1` | `GET /api/user/daily-rewards`，`POST /api/user/daily-rewards/claim`，使用访问令牌与 `X-Device-Id` |
 | `arcabox` | `https://arcabox.org/v1` | `GET/POST /api/v1/user/checkin` |
 
-十一个供应商的 Logo 随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，Elysia 与 HollowAPI 使用站点公开的 `/logo.png`，方舟Ai（Arcabox）使用站点公开的 `/logo.svg`，其余图标取自对应站点的公开资源。
+十个供应商的 Logo 随插件包加载，不依赖外部图床。OmniAI 使用用户提供的蓝紫渐变无限符号 PNG，Elysia 与 HollowAPI 使用站点公开的 `/logo.png`，方舟Ai（Arcabox）使用站点公开的 `/logo.svg`，其余图标取自对应站点的公开资源。
 
 轻享 AI 的公开配置未填写 API Base，本预设按 Sub2API 的 `/v1` 约定提供默认值；尚未用该站 API key 验证模型请求。若你的账号显示不同地址，可在 `sites.qingxiang.baseUrl` 覆盖。
 
@@ -52,13 +51,12 @@ magpie plugin add "D:\Plugins\magpie-plugin-ai-panels"
 
 ### 添加账号
 
-安装后默认注册十一个预设。若升级后没有看到 Elysia、FreeGG、NBAPI、HollowAPI 或 Arcabox，请检查插件选项中的 `presets` 数组。手动指定过该列表时，需要把 `"elysia"`、`"freegg"`、`"nbapi"`、`"hollowapi"` 和 `"arcabox"` 加入列表。已有账号可以继续使用。也可在终端选择相应供应商添加账号。
+安装后默认注册十个预设。若升级后没有看到 Elysia、NBAPI、HollowAPI 或 Arcabox，请检查插件选项中的 `presets` 数组。手动指定过该列表时，需要把 `"elysia"`、`"nbapi"`、`"hollowapi"` 和 `"arcabox"` 加入列表。已有账号可以继续使用。也可在终端选择相应供应商添加账号。
 
 ```sh
 magpie plugin login qingxiang
 magpie plugin login yonghe
 magpie plugin login ninek
-magpie plugin login freegg
 magpie plugin login nbapi
 magpie plugin login elysia
 magpie plugin login hollowapi
@@ -82,7 +80,7 @@ magpie plugin login arcabox
 星驰、OpenMinds、OmniAI、轻享 AI、雍和 AI、Elysia、HollowAPI 与方舟Ai 使用浏览器登录、API key 或网页令牌登录。
 NineK 选择「GitHub / 浏览器登录」后，在 [NineK 登录页](https://ninek.eu.cc/login) 正常完成 GitHub 登录；插件只读取返回 NineK 站点后的会话。也可以选择「网页令牌」，填写 NineK 本地存储中的 `imageCreater_token`，并可选填现有模型 API key。网站 JWT 与模型 API key 分开保存：JWT 用于账号、余额和签到，API key 用于模型网关。未手动指定 key 时，插件优先复用可用的 `magpie` key，其次复用其他可用 key；仅在列表完整且没有可用 key 时，才在可用分组下创建 `magpie`。网站 JWT 过期后需要重新登录，不自动操作 GitHub，也不套用 Sub2API 的刷新令牌流程。
 
-模型分别以各自的供应商 ID 显示。支持签到的十个站点都需要面板网页会话，单独的模型 API key 不包含签到令牌。
+模型分别以各自的供应商 ID 显示。十个站点都需要面板网页会话才能签到，单独的模型 API key 不包含签到令牌。
 
 ### Elysia 登录与签到
 
@@ -99,10 +97,6 @@ HollowAPI 的账号登录链接为 [https://hollowapi.cv/sign-up?aff=132m](https
 也可以选择「HollowAPI 网页令牌（可自动签到）」，填写浏览器登录后由 `/api/user/auth/refresh` 返回的 `access_token`，可选填现有模型 API key。插件会复用浏览器会话中的设备 ID（`hollow_device_id` 本地存储或 `hollow_did` Cookie），没有时生成并保存 `dev_` 加 24 位十六进制的 `X-Device-Id`。面板请求同时发送 `Authorization: Bearer <访问令牌>` 与 `X-Device-Id`，不需要 `New-Api-User`。访问令牌只保存在页面内存中，重新登录或刷新页面后旧令牌可能失效，此时需要重新登录或重新获取令牌。模型 API key 单独用于网关；未手动指定 key 时，插件优先复用可用的 `magpie` key，其次复用其他可用 key，仅在列表完整且没有可用 key 时才创建 `magpie`。
 
 面板登录和网页令牌登录提供每日签到所需的网页会话。HollowAPI 的每日签到接口为 `GET /api/user/daily-rewards` 与 `POST /api/user/daily-rewards/claim`（无请求体）；公开 `/api/status` 中旧接口的 `checkin_enabled` 为 `false`，插件不使用 `/api/user/checkin`。签到状态读取 `claimed_today`、`current_streak`、`next_claim_sec`、`next_day`、`ladder`、`telegram_linked`、`in_tg_channel` 与可选的 `astra` 额度。插件先读取签到状态，仅在签到开启且 `claimed_today: false` 时领取一次；领取结果不明确或连接中断时只读复查状态，不重复提交领取，也不猜测奖励额度。页面提示需先通过 [@Hollowapibot](https://t.me/Hollowapibot) 绑定 Telegram 并加入 [@Hollowapi](https://t.me/Hollowapi) 才能解锁奖励；插件在签到状态中提示该条件；领取被站点以 Telegram 限制拒绝时提示先在网站完成绑定与加入。当前只读核对的 `/api/status` 为 `turnstile_check: false`；若站点日后开启 Turnstile 人机验证，插件不会绕过，会提示到网站手动签到。模型列表走 `GET /v1/models`，密钥用量走 `GET /api/usage/token/`；有面板会话时，用量页并行读取 `/api/user/self` 与每日签到状态，余额按每 500,000 原始额度为 1 USD 显示。
-
-### FreeGG 登录与上下文窗口
-
-在 Magpie 中选择「FreeGG API key」，填入 [FreeGG](https://freegg.app/) 的模型密钥。插件通过 `GET /v1/models` 读取这把密钥可用的模型，通过 `GET /api/usage/token/` 查看额度。此预设不提供网页登录或签到开关。
 
 ### NBAPI 登录
 
@@ -126,15 +120,13 @@ NBAPI 现在支持三种登录方式：
 
 用量优先读取 `GET /v1/usage`；网关用量不可用而有面板会话时，回退读取 `/api/v1/auth/me` 的 `balance` 与 `dedicated_balance`，并显示专属额度和签到状态。模型列表走 `GET /v1/models`。
 
-仅 FreeGG 使用 **180,000 token** 的窗口上限。插件向 Magpie 提供模型配置和刷新模型列表时都会保留较小的有效窗口。例如，原为 1,050,000 的模型按 180,000 提供，原为 128,000 的仍为 128,000。插件不会截断请求正文。在 Magpie 中为单个模型或客户端（agent）手动设置的窗口可以覆盖插件值，请检查已有设置是否超过上限。
-
 ### 选择站点与覆盖地址
 
 只启用部分站点时，在插件选项里设置 `presets`，例如：
 
 ```json
 {
-  "presets": ["xingchi", "freegg"],
+  "presets": ["xingchi", "openminds"],
   "sites": {},
   "historyPacking": true,
   "repackQuantum": 15,
@@ -150,7 +142,7 @@ NBAPI 现在支持三种登录方式：
 
 ```json
 {
-  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "freegg", "nbapi", "elysia", "hollowapi", "arcabox"],
+  "presets": ["xingchi", "openminds", "omniai", "qingxiang", "yonghe", "ninek", "nbapi", "elysia", "hollowapi", "arcabox"],
   "sites": {
     "openminds": {
       "baseUrl": "https://openminds.one/v1",
@@ -175,7 +167,7 @@ NBAPI 现在支持三种登录方式：
 
 ## 自动签到与自定义时间
 
-除 FreeGG 外，其余十站都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录支持签到的站点后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
+全部十站都使用 **Magpie 原生签到**。通过浏览器或网页令牌登录支持签到的站点后，打开「供应商 → 编辑 → 高级 → 路由」。在「会话保持」下方的「签到」区开启「每日自动签到」。也可以在「用量」页该站第一个账号的卡片上点「自动签到」。两处控制同一个站点总开关，各站独立，默认关闭。
 
 Magpie 负责显示开关、保存账号选择和安排签到时间。插件提供 `auth.checkin`，供 Magpie 按账号调用。如果整个签到区都没显示，先确认该站已有登录记录，且 Magpie 内置的「预热与签到」已启用。
 
@@ -216,7 +208,7 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 | `lottery` | 星驰自动抽奖与开盲盒，默认 `true`。仅星驰生效 |
 
 旧的顶层 `baseUrl`、`userAgent`、`historyPacking` 等站点选项只作用于星驰；
-同名 `sites.xingchi` 配置优先。顶层 `apiKeyHeaders` 和 `modelApiHeaders` 则供全部十一个预设使用，
+同名 `sites.xingchi` 配置优先。顶层 `apiKeyHeaders` 和 `modelApiHeaders` 则供全部十个预设使用，
 分别按实际 API key、模型 ID 或 API 路径选择。Codex 自动续接仍是原有星驰功能，使用顶层开关。
 
 ## 按模型或 API 设置请求头
@@ -235,7 +227,7 @@ Magpie 负责显示开关、保存账号选择和安排签到时间。插件提�
 
 「预设」提供 Codex CLI、Gemini CLI、OpenCode、Kilo Code、Cline、Roo Code 和 Cherry Studio 七组请求头，只补充缺少的字段或空值，保留已填写的值。选中预设不会立即写入配置。填写一条规则后点「保存」即可写入；多条规则可先点「暂存并继续添加」，最后统一保存。
 
-`models` 按完整模型 ID 匹配，`apis` 按请求路径匹配，可加 HTTP 方法。全局规则由十一站共享，使用完整 URL 可以将路径规则限定到一个站点。
+`models` 按完整模型 ID 匹配，`apis` 按请求路径匹配，可加 HTTP 方法。全局规则由十站共享，使用完整 URL 可以将路径规则限定到一个站点。
 
 ```json
 {
@@ -295,7 +287,7 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 网页登录和签到请求使用网页令牌，不携带这些 API key 请求头。
 
 浏览器登录得到的 key、已有账号或其他分组 key，可以在上述本地编辑器选择“API 密钥”直接新增或修改。
-也可以在插件选项顶层指定，规则对十一个预设都有效，只匹配实际使用的 key。
+也可以在插件选项顶层指定，规则对十个预设都有效，只匹配实际使用的 key。
 
 ```json
 {
@@ -364,8 +356,6 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 - NineK 使用独立面板和 `/api/v1` 模型网关，`panelKind: "ninek"` 分别处理网站 JWT 与模型 API key。
   签到调用 `GET/POST /api/user/check-in`，读取 `enabled`、`checkedIn`、`rewardAmount`、`minAmount` 与 `maxAmount`；
   JWT 过期后要求重新登录。它不使用 Sub2API 分组缓存或 refresh 接口，也不会自动登录 GitHub。
-- FreeGG 按密钥查询模型和用量。若站点提供账户余额，优先显示账户余额。不限额密钥没有账户余额信息时只显示已用额度。用量查询失败时直接显示错误。
-- FreeGG 的公开状态当前返回 `checkin_enabled: false`，因此 `/api/user/checkin` 不是可用的签到入口。站点所说的“登录即送”对应 New API 的 Daily Allowance：面板会话每天首次打开时按站点设置发放额度，不是 API key 能调用的手动签到。当前预设仍只使用模型 API key，不注册网页登录或签到钩子。
 - Elysia 使用 New API 面板与 `panelKind: "elysia"`，模型网关为 `https://elysia.h-e.top/v1`。
   签到调用 `GET/POST /api/user/checkin`，读取 `enabled`、`min_quota`、`max_quota`、`checked_in_today`、
   `total_checkins`，领取奖励取 `quota_awarded`；面板请求需要访问令牌与 `New-Api-User`。每 500,000 原始额度显示为 1 火花。
@@ -385,11 +375,11 @@ API key 保存到账号元数据，模型调用、模型列表、网关用量和
 
 公开页面与脚本核对记录见 [站点接口核对](docs/site-compatibility.md)。
 
-0.6.18 新增 HollowAPI 与方舟Ai（Arcabox）预设与原生签到，29 个测试文件共 602 项离线测试全部通过。HollowAPI 的浏览器会话刷新表达式、会话等待、设备 ID、访问令牌、密钥选取、签到与用量均用模拟浏览器求值和模拟响应验证；并验证账号登录链接严格为 `https://hollowapi.cv/sign-up?aff=132m`，补充分页边界/复查、连接中断不重复领取、Telegram 与 Turnstile 提示、站点绑定变化和中止等离线回归。新增 `test/arcabox.test.mjs` 覆盖精确邀请注册链接 `https://arcabox.org/register?aff=9JFMYW6PEDWA`、三种登录方式、面板请求与刷新、密钥流程、签到状态解析与边界、连接中断复查、AbortSignal、用量回退和模型列表；`npx --yes bun run build:panel` 构建通过。未使用真实账号登录、签到或模型调用。
+0.6.18 新增 HollowAPI 与方舟Ai（Arcabox）预设与原生签到并移除 FreeGG 预设，28 个测试文件共 592 项离线测试全部通过。HollowAPI 的浏览器会话刷新表达式、会话等待、设备 ID、访问令牌、密钥选取、签到与用量均用模拟浏览器求值和模拟响应验证；并验证账号登录链接严格为 `https://hollowapi.cv/sign-up?aff=132m`，补充分页边界/复查、连接中断不重复领取、Telegram 与 Turnstile 提示、站点绑定变化和中止等离线回归。新增 `test/arcabox.test.mjs` 覆盖精确邀请注册链接 `https://arcabox.org/register?aff=9JFMYW6PEDWA`、三种登录方式、面板请求与刷新、密钥流程、签到状态解析与边界、连接中断复查、AbortSignal、用量回退和模型列表；`npx --yes bun run build:panel` 构建通过。未使用真实账号登录、签到或模型调用。
 
 0.6.17 新增 Elysia 预设与原生签到，27 个测试文件共 556 项离线测试全部通过。Elysia 的浏览器登录、访问令牌、密钥选取、签到与用量均用模拟 CDP 和模拟响应验证；并补充 HTTPS 地址校验、星驰 Responses 连接中断不重发、Elysia 密钥对象响应兼容、分页边界/复查/中止与 CDP 超时等离线回归。未使用真实账号登录、领取或模型调用。
 
-0.6.12 的 25 个测试文件共 489 项离线测试全部通过，加入星驰上游的新客户端身份、GPT-6.3 Astra 参数、连接级单次重试（后续版本已取消 Responses POST 的连接级自动重发）、稳定历史归档边界，以及自定义请求头覆盖自动 UA 的回归验证。FreeGG 和其他站点仍只用模拟接口验证，不能证明真实密钥的模型权限或可用额度。
+0.6.12 的 25 个测试文件共 489 项离线测试全部通过，加入星驰上游的新客户端身份、GPT-6.3 Astra 参数、连接级单次重试（后续版本已取消 Responses POST 的连接级自动重发）、稳定历史归档边界，以及自定义请求头覆盖自动 UA 的回归验证。各站点仍只用模拟接口验证，不能证明真实密钥的模型权限或可用额度。
 
 0.6.10 通过 22 个文件中的 463 项离线测试，合入星驰签到后自动清票与开盲盒（`drainLottery`）及用量驱动单步抽奖（`tickLottery`）。此前 0.6.9 已在隔离的 Magpie 插件宿主和模拟站点验证六站的签到与旧设置迁移，并用 Magpie 原生界面代码验证站点开关、账号选择和独立时间。未连接主网关，也未用真实账号验证定时触发和领取。
 

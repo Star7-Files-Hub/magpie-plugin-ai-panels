@@ -108,7 +108,7 @@ test("HollowAPI 预设注册独立供应商，登录链接精确落点为 https:
     lottery: false,
     gatewayCompatibility: false,
   })
-  expect(Object.keys(SITE_PRESETS)).toHaveLength(11)
+  expect(Object.keys(SITE_PRESETS)).toHaveLength(10)
   expect(site.icon).toMatch(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/)
   expect(site.icon).not.toBe(SITE_PRESETS.elysia.icon)
   expect(site.icon).not.toBe(SITE_PRESETS.xingchi.icon)

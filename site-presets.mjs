@@ -51,15 +51,6 @@ export const SITE_PRESETS = Object.freeze({
     loginUrl: "https://ninek.eu.cc/login",
     panelKind: "ninek", checkin: "ninek", lottery: false, gatewayCompatibility: false,
   }),
-  freegg: Object.freeze({
-    id: "freegg", name: "FreeGG", label: "FreeGG",
-    icon: SITE_ICONS.freegg,
-    baseUrl: SITE_URLS.freegg,
-    panelBaseUrl: "https://freegg.app",
-    loginUrl: "https://freegg.app/login",
-    panelKind: "newapi", checkin: false, lottery: false, gatewayCompatibility: false,
-    contextLimit: 180000,
-  }),
   nbapi: Object.freeze({
     id: "nbapi", name: "NBAPI", label: "NBAPI",
     icon: SITE_ICONS.nbapi,
@@ -95,7 +86,7 @@ export const SITE_PRESETS = Object.freeze({
 })
 
 // Accept retired entries from saved configurations without registering them.
-const RETIRED_PRESETS = new Set(["agentrouter"])
+const RETIRED_PRESETS = new Set(["agentrouter", "freegg"])
 
 function endpoint(value, label, { allowSearch = false } = {}) {
   let url

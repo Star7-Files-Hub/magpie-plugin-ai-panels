@@ -1,7 +1,7 @@
 {
   "name": "magpie-plugin-ai-panels",
   "version": "0.6.18",
-  "description": "Magpie 多站点 AI 面板，支持 NBAPI、FreeGG、Elysia（LinuxDo 登录）、HollowAPI、方舟Ai（Arcabox）和十站原生签到，以及按模型、API 路径或密钥设置请求头",
+  "description": "Magpie 多站点 AI 面板，支持 NBAPI、Elysia（LinuxDo 登录）、HollowAPI、方舟Ai（Arcabox）和十站原生签到，以及按模型、API 路径或密钥设置请求头",
   "type": "module",
   "main": "./index.mjs",
   "scripts": {
@@ -18,7 +18,6 @@
     "request-headers.mjs",
     "model-catalog.mjs",
     "site-urls.mjs",
-    "freegg.mjs",
     "ui/",
     "site-presets.mjs",
     "site-icons.mjs",
@@ -52,7 +51,6 @@
     "qingxiang",
     "yonghe",
     "ninek",
-    "freegg",
     "nbapi",
     "elysia",
     "hollowapi",
@@ -75,8 +73,8 @@
     "icon": "https://raw.githubusercontent.com/Star7-Files-Hub/magpie-plugin-ai-panels/main/icon.svg",
     "name": "多站点 AI 面板",
     "summary": {
-      "en": "Eleven providers. Choose a model ID or API path from a list, or set headers by API key. Ten providers support Magpie’s daily check-ins. FreeGG uses API keys only and reports context windows up to 180k tokens; NBAPI supports panel sessions and API keys; Elysia signs in with a LinuxDo account and supports panel sessions and API keys; HollowAPI signs in with a HollowAPI account and supports daily rewards and API keys; Arcabox (方舟Ai) supports panel sessions, API keys, and native check-ins with its invite registration link.",
-      "zh": "星驰、OpenMinds、OmniAI、轻享、雍和、NineK、NBAPI、Elysia、HollowAPI 与方舟Ai（Arcabox）支持 Magpie 原生签到。Elysia 使用 LinuxDo 账号登录，HollowAPI 使用 HollowAPI 账号登录，两者均支持面板会话与 API 密钥。方舟Ai（Arcabox）支持面板会话、API 密钥与原生签到，注册链接使用 https://arcabox.org/register?aff=9JFMYW6PEDWA。FreeGG 仅支持 API 密钥登录，FreeGG 上下文窗口最多 180k。十一站均可下拉选择模型 ID 或 API 路径设置请求头，也可按密钥设置。"
+      "en": "Ten providers. Choose a model ID or API path from a list, or set headers by API key. All ten providers support Magpie’s daily check-ins. NBAPI supports panel sessions and API keys; Elysia signs in with a LinuxDo account and supports panel sessions and API keys; HollowAPI signs in with a HollowAPI account and supports daily rewards and API keys; Arcabox (方舟Ai) supports panel sessions, API keys, and native check-ins with its invite registration link.",
+      "zh": "星驰、OpenMinds、OmniAI、轻享、雍和、NineK、NBAPI、Elysia、HollowAPI 与方舟Ai（Arcabox）均支持 Magpie 原生签到。Elysia 使用 LinuxDo 账号登录，HollowAPI 使用 HollowAPI 账号登录，两者均支持面板会话与 API 密钥。方舟Ai（Arcabox）支持面板会话、API 密钥与原生签到，注册链接使用 https://arcabox.org/register?aff=9JFMYW6PEDWA。十站均可下拉选择模型 ID 或 API 路径设置请求头，也可按密钥设置。"
     },
     "maxConcurrency": 4,
     "permissions": ["usage:day"],
@@ -99,7 +97,6 @@
         "qingxiang",
         "yonghe",
         "ninek",
-        "freegg",
         "nbapi",
         "elysia",
         "hollowapi",
